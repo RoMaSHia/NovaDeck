@@ -309,6 +309,7 @@ fun HomeScreen(
                                                     OptimizerAction.OPEN_TELEMETRY_AUDIT -> onNavigate(DeckRoute.PRIVACY, 2)
                                                     OptimizerAction.OPEN_LOCATION_SCAN_SETTINGS -> DeviceOptimizerEngine.openLocationScanningSettings(context)
                                                     OptimizerAction.OPEN_BATTERY_MONITOR -> onNavigate(DeckRoute.MONITOR, 4)
+                                                    OptimizerAction.OPEN_KERNEL_TUNER -> onNavigate(DeckRoute.TUNER, 0)
                                                     OptimizerAction.NONE -> Unit
                                                 }
                                             }
@@ -463,6 +464,9 @@ fun HomeScreen(
                 ledColor = if (rootFlags != 0 || telemetry.storageUsedPct > 85f) BrutalistColors.StatusCaution else BrutalistColors.StatusNominal
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ReviewRow(stringResource(R.string.home_rev_tuner), stringResource(R.string.home_mod_tuner_desc), stringResource(R.string.nav_tuner), true) {
+                        onNavigate(DeckRoute.TUNER, 0)
+                    }
                     ReviewRow(stringResource(R.string.home_rev_storage), "${telemetry.storageUsedPct.toInt()}% used", stringResource(R.string.nav_storage), telemetry.storageUsedPct > 85f) {
                         onNavigate(DeckRoute.STORAGE, 0)
                     }

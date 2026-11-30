@@ -29,6 +29,8 @@ object NativeBridge {
     external fun nativeRunThrottleSlice(threads: Int, sliceMs: Int): Double
     external fun nativeRunStorageBench(dirPath: String, sizeMb: Int): DoubleArray
     external fun nativeCheckRootIndicators(): Int
+    external fun nativeProbeKernelTopology(): String
+    external fun nativeMeasureSchedulerJitter(): DoubleArray
 
     fun safeCoreCount(): Int {
         if (!isNativeLoaded) return Runtime.getRuntime().availableProcessors().coerceIn(1, 32)
@@ -135,6 +137,24 @@ object NativeBridge {
             nativeCheckRootIndicators()
         } catch (_: Throwable) {
             0
+        }
+    }
+
+    fun safeProbeKernelTopology(): String {
+        if (!isNativeLoaded) return ""
+        return try {
+            nativeProbeKernelTopology()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun safeMeasureSchedulerJitter(): DoubleArray {
+        if (!isNativeLoaded) return doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+        return try {
+            nativeMeasureSchedulerJitter()
+        } catch (_: Throwable) {
+            doubleArrayOf(0.0, 0.0, 0.0, 0.0)
         }
     }
 }

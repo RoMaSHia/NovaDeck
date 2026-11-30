@@ -31,7 +31,8 @@ enum class OptimizerAction {
     OPEN_BLOAT,
     OPEN_TELEMETRY_AUDIT,
     OPEN_LOCATION_SCAN_SETTINGS,
-    OPEN_BATTERY_MONITOR
+    OPEN_BATTERY_MONITOR,
+    OPEN_KERNEL_TUNER
 }
 
 data class DiagnosticFinding(
@@ -474,6 +475,28 @@ object DeviceOptimizerEngine {
                     whatToDo = context.getString(R.string.opt_find_therm_do),
                     actionLabel = context.getString(R.string.mon_tab_batt),
                     action = OptimizerAction.OPEN_BATTERY_MONITOR
+                )
+            )
+        }
+
+        // 7. Low-Level Kernel, ZRAM, I/O & Frame Pacing Bottlenecks
+        val kernelSnap = try {
+            KernelTunerEngine.scanTopologyAndBottlenecks(context)
+        } catch (_: Throwable) {
+            null
+        }
+        if (kernelSnap != null && kernelSnap.bottlenecks.isNotEmpty()) {
+            val topBneck = kernelSnap.bottlenecks.first()
+            score -= (kernelSnap.bottlenecks.size * 3).coerceAtMost(12)
+            findings.add(
+                DiagnosticFinding(
+                    id = "kernel_tuner_bottlenecks",
+                    severity = topBneck.severity,
+                    title = context.getString(R.string.opt_find_kernel_title, kernelSnap.bottlenecks.size, kernelSnap.jitter.p95JitterUs),
+                    whatIsWrong = topBneck.technicalDetail,
+                    whatToDo = topBneck.recommendation,
+                    actionLabel = context.getString(R.string.nav_tuner),
+                    action = OptimizerAction.OPEN_KERNEL_TUNER
                 )
             )
         }

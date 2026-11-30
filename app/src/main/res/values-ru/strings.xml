@@ -340,4 +340,88 @@
     <string name="priv_tel_bgloc">ОТПРАВКА ГЕОЛОКАЦИИ 24/7 В ФОНЕ</string>
     <string name="priv_btn_uncheck">СНЯТЬ ГАЛОЧКУ</string>
     <string name="priv_btn_reset_ad">УДАЛИТЬ AD ID</string>
+
+    <!-- Флагманский модуль глубокого анализа железа и 3-уровневого тюнинга ядра (v1.3.0) -->
+    <string name="nav_tuner">ТЮНЕР</string>
+    <string name="home_rev_tuner">Тюнер Ядра, ZRAM и FPS</string>
+    <string name="home_mod_tuner_desc">3-уровневый тюнинг CPU/GPU/ZRAM/PSI/ADB и Root</string>
+    <string name="opt_find_kernel_title">Узкие места ядра и системы: %1$d (P95 джиттер %2$.0f мкс)</string>
+    <string name="tuner_tab_radar">РАДАР / ПРЕСЕТЫ</string>
+    <string name="tuner_tab_cpugpu">CPU И GPU</string>
+    <string name="tuner_tab_vmio">ПАМЯТЬ / ZRAM / I/O</string>
+    <string name="tuner_tab_adb">ADB / SHIZUKU</string>
+    <string name="tuner_tier_root">УРОВЕНЬ 3 // ROOT ЯДРО</string>
+    <string name="tuner_tier_adb">УРОВЕНЬ 2 // ADB / SHIZUKU</string>
+    <string name="tuner_tier_user">УРОВЕНЬ 1 // ОБЫЧНЫЙ API</string>
+    <string name="tuner_tag_privilege">01 // УРОВЕНЬ ДОСТУПА И ЗАЩИТА ОТ СБОЕВ</string>
+    <string name="tuner_priv_engine">РЕЖИМ ДОСТУПА</string>
+    <string name="tuner_priv_secure_settings">WRITE_SECURE_SETTINGS</string>
+    <string name="tuner_priv_vault">БЭКАП СТОКОВЫХ ЗНАЧЕНИЙ</string>
+    <string name="tuner_priv_vault_fmt">Сохранено %1$d заводских параметров</string>
+    <string name="tuner_priv_active_preset">АКТИВНЫЙ ПРОФИЛЬ</string>
+    <string name="tuner_safety_banner">● ТОЛЬКО RUNTIME-ИЗМЕНЕНИЯ · БЕЗ МОДИФИКАЦИИ /SYSTEM · ОТКАТ В 1 КЛИК</string>
+    <string name="tuner_btn_rescan">СКАНИРОВАТЬ ЖЕЛЕЗО</string>
+    <string name="tuner_btn_elevate">ПРОВЕРИТЬ ROOT / ПРАВА</string>
+    <string name="tuner_btn_rollback">ВЕРНУТЬ ЗАВОДСКИЕ НАСТРОЙКИ (ОТКАТ В 1 КЛИК)</string>
+    <string name="tuner_btn_rollback_short">ОТКАТ</string>
+    <string name="tuner_tag_psi">02 // ЗАДЕРЖКИ LINUX PSI И ДЖИТТЕР ПЛАНИРОВЩИКА</string>
+    <string name="tuner_psi_cpu">ОЖИДАНИЕ CPU (PSI STALL)</string>
+    <string name="tuner_psi_mem">ОЖИДАНИЕ ПАМЯТИ (RECLAIM STALL)</string>
+    <string name="tuner_psi_io">ОЖИДАНИЕ НАКОПИТЕЛЯ (I/O STALL)</string>
+    <string name="tuner_jitter_lbl">ДЖИТТЕР ПЛАНИРОВЩИКА ЯДРА</string>
+    <string name="tuner_tag_presets">03 // ИНТЕЛЛЕКТУАЛЬНЫЕ ПРЕСЕТЫ ОПТИМИЗАЦИИ</string>
+    <string name="tuner_preset_gaming_title">MAX FPS // ИГРЫ И КИБЕРСПОРТ</string>
+    <string name="tuner_preset_gaming_desc" formatted="false">Макс. герцовка, анимации 0.25x, разгон schedutil за 500 мкс, +20% к мин. частоте кластеров, uclamp.min=15, ZRAM page-cluster=0, watermark=125, iostats=0.</string>
+    <string name="tuner_preset_smooth_title">120HZ FLUID // МАКСИМАЛЬНАЯ ПЛАВНОСТЬ UI</string>
+    <string name="tuner_preset_smooth_desc" formatted="false">Убирает микрофризы интерфейса: анимации 0.5x, заморозка фона Cached Apps Freezer, ранний kswapd watermark=110, 4 КБ ZRAM page-cluster=0, rq_affinity=2.</string>
+    <string name="tuner_preset_battery_title">COLD SILICON // АВТОНОМНОСТЬ И АНДЕРКЛОКИНГ</string>
+    <string name="tuner_preset_battery_desc" formatted="false">Лимит Big/Prime ядер на 82% частоты (снижает ~35% тепловыделения и энергии V²·f), понижение ступени GPU, swappiness=100 и отключение фонового скана Wi-Fi/BLE.</string>
+    <string name="tuner_btn_apply">ПРИМЕНИТЬ</string>
+    <string name="tuner_btn_active">АКТИВЕН ✓</string>
+    <string name="tuner_tag_bottlenecks">04 // НАЙДЕННЫЕ УЗКИЕ МЕСТА ЖЕЛЕЗА И ЯДРА</string>
+    <string name="tuner_bneck_none">Низкоуровневых узких мест ядра, ZRAM, очередей I/O и герцовки не обнаружено.</string>
+    <string name="tuner_btn_open_adb_pack">ОТКРЫТЬ ГЕНЕРАТОР СКРИПТА ADB / SHIZUKU БЕЗ ROOT</string>
+    <string name="tuner_bneck_pagecluster_title">Лишняя распаковка ZRAM (page-cluster=%1$d · %2$d КБ)</string>
+    <string name="tuner_bneck_pagecluster_wrong">Ядро распаковывает по %1$d страниц за одно обращение к swap (настройка для жёстких дисков, нагружающая CPU при работе с ZRAM в ОЗУ).</string>
+    <string name="tuner_bneck_pagecluster_fix">Установите vm.page-cluster = 0 для мгновенной одиночной распаковки страниц по 4 КБ.</string>
+    <string name="tuner_bneck_wmark_title">Запоздалая очистка памяти kswapd (watermark=%1$d · PSI %2$.1f%%)</string>
+    <string name="tuner_bneck_wmark_wrong">Низкий watermark_scale_factor вызывает синхронные микрофризы (direct reclaim) при переключении тяжёлых приложений.</string>
+    <string name="tuner_bneck_wmark_fix">Повысьте vm.watermark_scale_factor до 110–125 для плавной фоновой очистки ОЗУ.</string>
+    <string name="tuner_bneck_cputhrot_title">Частота кластера %1$s ограничена (%2$d / %3$d МГц)</string>
+    <string name="tuner_bneck_cputhrot_wrong">Текущий лимит scaling_max_freq ниже аппаратного максимума cpuinfo_max_freq из-за троттлинга или политики ядра.</string>
+    <string name="tuner_bneck_cputhrot_fix">Снимите лимит частоты в настройках кластера CPU или дайте чипу остыть.</string>
+    <string name="tuner_bneck_jitter_title">Джиттер планировщика и задержки частот (P95 %1$.0f мкс)</string>
+    <string name="tuner_bneck_jitter_wrong">Задержка подъёма частоты up_rate_limit_us или фоновые потоки замедляют отклик на касания и рендеринг кадров.</string>
+    <string name="tuner_bneck_jitter_fix">Включите профиль 120HZ FLUID или MAX FPS для ускорения реакции планировщика.</string>
+    <string name="tuner_bneck_io_title">Накладные расходы очереди I/O (%1$s · %2$s)</string>
+    <string name="tuner_bneck_io_wrong">Накопитель работает с iostats=%1$d и rq_affinity=%2$d, тратя такты CPU на учёт каждого I/O-запроса.</string>
+    <string name="tuner_bneck_io_fix">Установите iostats=0 и rq_affinity=2 для обработки прерываний I/O на том же ядре CPU.</string>
+    <string name="tuner_bneck_anim_title">Задержка анимаций и частоты экрана (%1$.2fx · %2$d/%3$d Гц)</string>
+    <string name="tuner_bneck_anim_wrong">Стандартный множитель анимаций 1.0x или сброс частоты экрана ниже максимума снижают ощущение плавности.</string>
+    <string name="tuner_bneck_anim_fix">Установите множитель анимаций 0.5x и закрепите пиковую герцовку через WRITE_SECURE_SETTINGS / ADB.</string>
+    <string name="tuner_bneck_freezer_title">Не активирован замораживатель фона Cached Apps Freezer</string>
+    <string name="tuner_bneck_freezer_wrong">Свёрнутые приложения в кэше продолжают потреблять такты CPU и будить процессор.</string>
+    <string name="tuner_bneck_freezer_fix">Включите cached_apps_freezer и запустите ART-компиляцию speed-profile.</string>
+    <string name="tuner_exec_summary">Профиль %1$s (%2$d/%3$d команд) · Джиттер: %4$.0f мкс → %5$.0f мкс</string>
+    <string name="tuner_rollback_done">Восстановлено %1$d заводских параметров из резервного хранилища.</string>
+    <string name="tuner_cpu_freq_range">ТЕКУЩАЯ / ЛИМИТ / МАКС. ЧАСТОТА</string>
+    <string name="tuner_cpu_gov">АКТИВНЫЙ GOVERNOR</string>
+    <string name="tuner_cpu_ratelimits">ЗАДЕРЖКИ SCHEDUTIL (UP / DOWN)</string>
+    <string name="tuner_cpu_select_gov">ВЫБОР АЛГОРИТМА (GOVERNOR) КЛАСТЕРА:</string>
+    <string name="tuner_cpu_select_cap">ПОТОЛОК ЧАСТОТЫ: %1$d%% (%2$d МГц) — Эко-андерклокинг V²·f:</string>
+    <string name="tuner_btn_apply_cluster">ПРИМЕНИТЬ К %1$s</string>
+    <string name="tuner_tag_gpu">02 // УПРАВЛЕНИЕ GPU И ЧАСТОТАМИ DEVFREQ</string>
+    <string name="tuner_tag_sched_therm">03 // ПЛАНИРОВЩИК EAS UCLAMP И ТЕПЛОВОЙ ЗАПАС</string>
+    <string name="tuner_tag_zram">01 // СЖАТИЕ ВИРТУАЛЬНОЙ ПАМЯТИ ZRAM</string>
+    <string name="tuner_tag_vm">02 // ТОНКАЯ НАСТРОЙКА ПАМЯТИ (/proc/sys/vm)</string>
+    <string name="tuner_tag_io">03 // ОЧЕРЕДЬ I/O НАКОПИТЕЛЯ И АНИМАЦИИ КАДРОВ</string>
+    <string name="tuner_btn_apply_custom">ПРИМЕНИТЬ НАСТРОЙКИ VM И I/O</string>
+    <string name="tuner_tag_adb_status">01 // ДВИЖОК ОПТИМИЗАЦИИ БЕЗ ROOT (ADB / SHIZUKU)</string>
+    <string name="tuner_btn_art_compile">ЗАПУСТИТЬ ART SPEED-PROFILE ОПТИМИЗАЦИЮ КОДА</string>
+    <string name="tuner_tag_adb_gen">02 // ГЕНЕРАТОР СКРИПТА УСКОРЕНИЯ ADB / SHIZUKU / LADB</string>
+    <string name="tuner_adb_gen_desc">Нет Root-прав? Скопируйте или сохраните этот готовый скрипт и выполните его через ADB, LADB, Shizuku или Termux (rish). Он также выдаст NovaDeck право WRITE_SECURE_SETTINGS для прямого управления из приложения.</string>
+    <string name="tuner_btn_copy_adb">СКОПИРОВАТЬ СКРИПТ</string>
+    <string name="tuner_btn_export_adb">СОХРАНИТЬ .SH В DOWNLOADS</string>
+    <string name="tuner_adb_copied">Скрипт ускорения ADB / Shizuku скопирован в буфер обмена.</string>
+    <string name="tuner_adb_exported">Скрипт сохранён в %1$s</string>
 </resources>

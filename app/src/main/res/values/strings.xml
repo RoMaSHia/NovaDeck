@@ -340,4 +340,88 @@
     <string name="priv_tel_bgloc">24/7 BACKGROUND LOCATION SENDERS</string>
     <string name="priv_btn_uncheck">UNCHECK</string>
     <string name="priv_btn_reset_ad">DELETE AD ID</string>
+
+    <!-- Flagship Kernel, Hardware Bottleneck & 3-Tier System Tuner (v1.3.0) -->
+    <string name="nav_tuner">TUNER</string>
+    <string name="home_rev_tuner">Kernel, ZRAM &amp; FPS Tuner</string>
+    <string name="home_mod_tuner_desc">3-Tier CPU/GPU/ZRAM/PSI/ADB &amp; Root Tuner</string>
+    <string name="opt_find_kernel_title">%1$d Kernel/System Bottlenecks (P95 Jitter %2$.0f µs)</string>
+    <string name="tuner_tab_radar">RADAR / PRESETS</string>
+    <string name="tuner_tab_cpugpu">CPU &amp; GPU</string>
+    <string name="tuner_tab_vmio">VM / ZRAM / I/O</string>
+    <string name="tuner_tab_adb">ADB / SHIZUKU</string>
+    <string name="tuner_tier_root">TIER 3 // ROOT KERNEL</string>
+    <string name="tuner_tier_adb">TIER 2 // ADB / SHIZUKU</string>
+    <string name="tuner_tier_user">TIER 1 // STANDARD API</string>
+    <string name="tuner_tag_privilege">01 // PRIVILEGE &amp; ANTI-BRICK GUARD</string>
+    <string name="tuner_priv_engine">EXECUTION CONTEXT</string>
+    <string name="tuner_priv_secure_settings">WRITE_SECURE_SETTINGS</string>
+    <string name="tuner_priv_vault">STOCK SNAPSHOT VAULT</string>
+    <string name="tuner_priv_vault_fmt">%1$d stock parameters backed up</string>
+    <string name="tuner_priv_active_preset">ACTIVE PROFILE</string>
+    <string name="tuner_safety_banner">● RUNTIME-ONLY ENGINE · ZERO /SYSTEM MODS · 1-CLICK STOCK ROLLBACK VAULT</string>
+    <string name="tuner_btn_rescan">RESCAN HARDWARE</string>
+    <string name="tuner_btn_elevate">CHECK ROOT / GRANT</string>
+    <string name="tuner_btn_rollback">RESTORE FACTORY STOCK (1-CLICK ROLLBACK)</string>
+    <string name="tuner_btn_rollback_short">ROLLBACK</string>
+    <string name="tuner_tag_psi">02 // LINUX PSI STALLS &amp; SCHEDULER JITTER</string>
+    <string name="tuner_psi_cpu">CPU PRESSURE STALL</string>
+    <string name="tuner_psi_mem">MEMORY RECLAIM STALL</string>
+    <string name="tuner_psi_io">STORAGE I/O STALL</string>
+    <string name="tuner_jitter_lbl">SCHEDULER WAKEUP JITTER</string>
+    <string name="tuner_tag_presets">03 // 1-TAP ENGINE TUNING PROFILES</string>
+    <string name="tuner_preset_gaming_title">MAX FPS // ESPORTS &amp; GAMING</string>
+    <string name="tuner_preset_gaming_desc" formatted="false">Unlocks peak Hz, 0.25x sub-frame animations, 500µs schedutil ramp-up, +20% CPU floor, uclamp.min=15, ZRAM page-cluster=0, watermark=125, I/O iostats=0.</string>
+    <string name="tuner_preset_smooth_title">120HZ FLUID // DAILY VELOCITY</string>
+    <string name="tuner_preset_smooth_desc" formatted="false">Eliminates UI micro-stutters: 0.5x animations, Cached Apps cgroup Freezer, early kswapd watermark=110, 4KB ZRAM page-cluster=0, rq_affinity=2.</string>
+    <string name="tuner_preset_battery_title">COLD SILICON // ECO &amp; UNDERCLOCK</string>
+    <string name="tuner_preset_battery_desc" formatted="false">Caps Big/Prime clusters to 82% max clock (saves ~35% dynamic V²·f heat/power), steps down GPU pwrlevel, sets swappiness=100, and disables background Wi-Fi/BLE scans.</string>
+    <string name="tuner_btn_apply">APPLY</string>
+    <string name="tuner_btn_active">ACTIVE ✓</string>
+    <string name="tuner_tag_bottlenecks">04 // DETECTED KERNEL &amp; SYSTEM BOTTLENECKS</string>
+    <string name="tuner_bneck_none">No low-level kernel, ZRAM, I/O, or frame-pacing bottlenecks detected.</string>
+    <string name="tuner_btn_open_adb_pack">OPEN NON-ROOT ADB / SHIZUKU BOOST SCRIPT</string>
+    <string name="tuner_bneck_pagecluster_title">ZRAM Swap Read-Ahead Overhead (page-cluster=%1$d · %2$d KB)</string>
+    <string name="tuner_bneck_pagecluster_wrong">Kernel decompresses %1$d pages per swap page-fault (tuned for spinning HDDs, wasting CPU on in-RAM ZRAM).</string>
+    <string name="tuner_bneck_pagecluster_fix">Set vm.page-cluster = 0 for 4 KB single-page ZRAM decompression.</string>
+    <string name="tuner_bneck_wmark_title">Delayed kswapd Memory Reclaim (watermark=%1$d · PSI %2$.1f%%)</string>
+    <string name="tuner_bneck_wmark_wrong">Low watermark_scale_factor causes late synchronous direct-reclaim stalls when switching heavy apps.</string>
+    <string name="tuner_bneck_wmark_fix">Raise vm.watermark_scale_factor to 110–125 so kswapd reclaims memory smoothly in background.</string>
+    <string name="tuner_bneck_cputhrot_title">CPU %1$s Frequency Capped (%2$d / %3$d MHz)</string>
+    <string name="tuner_bneck_cputhrot_wrong">Cluster scaling_max_freq is restricted below hardware cpuinfo_max_freq due to thermal or governor limit.</string>
+    <string name="tuner_bneck_cputhrot_fix">Restore hardware max frequency or let SoC thermal headroom recover.</string>
+    <string name="tuner_bneck_jitter_title">Scheduler Wakeup Jitter / Ramp Latency (P95 %1$.0f µs)</string>
+    <string name="tuner_bneck_jitter_wrong">Governor up_rate_limit_us or background load delays thread wakeups during touch &amp; frame rendering.</string>
+    <string name="tuner_bneck_jitter_fix">Apply 120Hz Fluid or Max FPS preset to lower schedutil up_rate_limit_us and trim background tasks.</string>
+    <string name="tuner_bneck_io_title">Block I/O Queue Accounting Overhead (%1$s · %2$s)</string>
+    <string name="tuner_bneck_io_wrong">Block queue runs with iostats=%1$d and rq_affinity=%2$d, adding per-request accounting latency on flash storage.</string>
+    <string name="tuner_bneck_io_fix">Set iostats=0 and rq_affinity=2 to complete I/O interrupts on the submitting CPU core.</string>
+    <string name="tuner_bneck_anim_title">Frame Pacing &amp; Animator Scale (%1$.2fx · %2$d/%3$d Hz)</string>
+    <string name="tuner_bneck_anim_wrong">Default 1.0x transition duration or VRR refresh step-down adds perceived UI latency.</string>
+    <string name="tuner_bneck_anim_fix">Set animation scales to 0.5x and lock peak refresh rate via WRITE_SECURE_SETTINGS / ADB.</string>
+    <string name="tuner_bneck_freezer_title">Android Cached Apps Freezer Not Forced Enabled</string>
+    <string name="tuner_bneck_freezer_wrong">Cached background apps can still consume CPU cycles and trigger periodic wakelocks.</string>
+    <string name="tuner_bneck_freezer_fix">Enable cached_apps_freezer and run ART speed-profile dexopt compilation.</string>
+    <string name="tuner_exec_summary">Applied %1$s (%2$d/%3$d directives) · Jitter: %4$.0f µs → %5$.0f µs</string>
+    <string name="tuner_rollback_done">Restored %1$d backed-up parameters from stock vault.</string>
+    <string name="tuner_cpu_freq_range">CUR / SCALING / HW MAX</string>
+    <string name="tuner_cpu_gov">ACTIVE GOVERNOR</string>
+    <string name="tuner_cpu_ratelimits">SCHEDUTIL RATE LIMITS</string>
+    <string name="tuner_cpu_select_gov">SELECT CLUSTER GOVERNOR:</string>
+    <string name="tuner_cpu_select_cap">MAX FREQUENCY CEILING: %1$d%% (%2$d MHz) — Eco V²·f Underclock:</string>
+    <string name="tuner_btn_apply_cluster">APPLY TO %1$s</string>
+    <string name="tuner_tag_gpu">02 // GPU &amp; DISPLAY DEVFREQ CONTROLLER</string>
+    <string name="tuner_tag_sched_therm">03 // EAS UCLAMP &amp; THERMAL HEADROOM</string>
+    <string name="tuner_tag_zram">01 // ZRAM IN-MEMORY SWAP COMPRESSION</string>
+    <string name="tuner_tag_vm">02 // VIRTUAL MEMORY (/proc/sys/vm) TUNER</string>
+    <string name="tuner_tag_io">03 // BLOCK I/O QUEUE &amp; ANIMATION TUNER</string>
+    <string name="tuner_btn_apply_custom">APPLY CUSTOM VM &amp; I/O</string>
+    <string name="tuner_tag_adb_status">01 // NON-ROOT ADB &amp; SHIZUKU ENGINE</string>
+    <string name="tuner_btn_art_compile">RUN ART SPEED-PROFILE DEXOPT</string>
+    <string name="tuner_tag_adb_gen">02 // 1-CLICK ADB / SHIZUKU / LADB BOOST SCRIPT</string>
+    <string name="tuner_adb_gen_desc">No Root? Copy or export this tailored shell script and run it once via ADB, LADB, Shizuku, or Termux (rish). It also grants NovaDeck WRITE_SECURE_SETTINGS for direct in-app control.</string>
+    <string name="tuner_btn_copy_adb">COPY SCRIPT</string>
+    <string name="tuner_btn_export_adb">EXPORT .SH</string>
+    <string name="tuner_adb_copied">Copied ADB / Shizuku boost script to clipboard.</string>
+    <string name="tuner_adb_exported">Saved script to %1$s</string>
 </resources>

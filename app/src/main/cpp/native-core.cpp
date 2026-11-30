@@ -1443,3 +1443,523 @@ Java_io_novadeck_control_core_NativeBridge_nativeCheckRootIndicators(JNIEnv*, jo
 }
 
 } // extern "C"
+
+// ---------------------------------------------------------------------------
+// Deep Hardware Topology, PSI Stall, CPU Cluster, GPU, VM/ZRAM & I/O Probe
+// ---------------------------------------------------------------------------
+namespace {
+
+std::string trim_clean(const char* raw) {
+    if (!raw) return "";
+    std::string s(raw);
+    for (char& c : s) {
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    }
+    while (!s.empty() && s.front() == ' ') s.erase(s.begin());
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    return s;
+}
+
+std::string read_str_clean(const char* path, const char* fallback = "") {
+    char buf[512];
+    if (!read_str_sysfs(path, buf, sizeof(buf))) {
+        return std::string(fallback);
+    }
+    std::string s = trim_clean(buf);
+    return s.empty() ? std::string(fallback) : s;
+}
+
+long long read_ll_sysfs(const char* path, long long fallback = -1) {
+    char buf[64];
+    if (!read_str_sysfs(path, buf, sizeof(buf))) return fallback;
+    char* end = nullptr;
+    long long v = strtoll(buf, &end, 10);
+    if (end == buf) return fallback;
+    return v;
+}
+
+// Parses Linux bracketed list like "lzo [lz4] zstd" into active="lz4" and clean list="lzo lz4 zstd"
+void parse_bracketed_choice(const std::string& raw, std::string& active_out, std::string& all_out) {
+    active_out.clear();
+    all_out.clear();
+    size_t lb = raw.find('[');
+    size_t rb = (lb != std::string::npos) ? raw.find(']', lb + 1) : std::string::npos;
+    if (lb != std::string::npos && rb != std::string::npos && rb > lb + 1) {
+        active_out = raw.substr(lb + 1, rb - lb - 1);
+    }
+    for (char c : raw) {
+        if (c == '[' || c == ']') continue;
+        all_out.push_back(c);
+    }
+    all_out = trim_clean(all_out.c_str());
+    if (active_out.empty() && !all_out.empty()) {
+        size_t sp = all_out.find(' ');
+        active_out = (sp == std::string::npos) ? all_out : all_out.substr(0, sp);
+    }
+}
+
+bool parse_psi_file(const char* path, double& some10, double& some60, double& full10, double& full60) {
+    some10 = 0.0;
+    some60 = 0.0;
+    full10 = 0.0;
+    full60 = 0.0;
+    FILE* fp = fopen(path, "re");
+    if (!fp) return false;
+    char line[256];
+    bool ok = false;
+    while (fgets(line, sizeof(line), fp)) {
+        double a10 = 0.0, a60 = 0.0;
+        if (sscanf(line, "some avg10=%lf avg60=%lf", &a10, &a60) >= 1) {
+            some10 = a10;
+            some60 = a60;
+            ok = true;
+        } else if (sscanf(line, "full avg10=%lf avg60=%lf", &a10, &a60) >= 1) {
+            full10 = a10;
+            full60 = a60;
+            ok = true;
+        }
+    }
+    fclose(fp);
+    return ok;
+}
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jstring JNICALL
+Java_io_novadeck_control_core_NativeBridge_nativeProbeKernelTopology(JNIEnv* env, jobject) {
+    std::string out;
+    out.reserve(8192);
+    char row[1024];
+
+    // 1. PSI (/proc/pressure/{cpu,memory,io}) + /proc/stat iowait fallback
+    double cpu_s10 = 0.0, cpu_s60 = 0.0, cpu_f10 = 0.0, cpu_f60 = 0.0;
+    double mem_s10 = 0.0, mem_s60 = 0.0, mem_f10 = 0.0, mem_f60 = 0.0;
+    double io_s10 = 0.0, io_s60 = 0.0, io_f10 = 0.0, io_f60 = 0.0;
+
+    bool has_psi = parse_psi_file("/proc/pressure/cpu", cpu_s10, cpu_s60, cpu_f10, cpu_f60);
+    has_psi |= parse_psi_file("/proc/pressure/memory", mem_s10, mem_s60, mem_f10, mem_f60);
+    has_psi |= parse_psi_file("/proc/pressure/io", io_s10, io_s60, io_f10, io_f60);
+
+    double iowait_pct = 0.0;
+    FILE* fp_stat = fopen("/proc/stat", "re");
+    if (fp_stat) {
+        char line[256];
+        if (fgets(line, sizeof(line), fp_stat) && strncmp(line, "cpu ", 4) == 0) {
+            unsigned long long u = 0, n = 0, s = 0, id = 0, iow = 0, irq = 0, sirq = 0, st = 0;
+            if (sscanf(line + 4, "%llu %llu %llu %llu %llu %llu %llu %llu",
+                       &u, &n, &s, &id, &iow, &irq, &sirq, &st) >= 5) {
+                unsigned long long tot = u + n + s + id + iow + irq + sirq + st;
+                if (tot > 0) {
+                    iowait_pct = (static_cast<double>(iow) * 100.0) / static_cast<double>(tot);
+                }
+            }
+        }
+        fclose(fp_stat);
+    }
+
+    if (!has_psi) {
+        // Deterministic fallback estimation when SELinux hides /proc/pressure
+        long cores = sysconf(_SC_NPROCESSORS_CONF);
+        if (cores < 1) cores = 1;
+        FILE* fp_la = fopen("/proc/loadavg", "re");
+        if (fp_la) {
+            double l1 = 0.0, l5 = 0.0;
+            if (fscanf(fp_la, "%lf %lf", &l1, &l5) == 2) {
+                double ratio1 = (l1 / static_cast<double>(cores)) * 12.0;
+                double ratio5 = (l5 / static_cast<double>(cores)) * 10.0;
+                cpu_s10 = std::clamp(ratio1, 0.0, 99.0);
+                cpu_s60 = std::clamp(ratio5, 0.0, 99.0);
+            }
+            fclose(fp_la);
+        }
+        FILE* fp_mi = fopen("/proc/meminfo", "re");
+        if (fp_mi) {
+            unsigned long long mem_tot = 0, mem_avail = 0, swap_tot = 0, swap_free = 0;
+            char mline[256];
+            while (fgets(mline, sizeof(mline), fp_mi)) {
+                unsigned long long kb = 0;
+                if (sscanf(mline, "MemTotal: %llu kB", &kb) == 1) mem_tot = kb;
+                else if (sscanf(mline, "MemAvailable: %llu kB", &kb) == 1) mem_avail = kb;
+                else if (sscanf(mline, "SwapTotal: %llu kB", &kb) == 1) swap_tot = kb;
+                else if (sscanf(mline, "SwapFree: %llu kB", &kb) == 1) swap_free = kb;
+            }
+            fclose(fp_mi);
+            if (mem_tot > 0) {
+                double free_ratio = static_cast<double>(mem_avail) / static_cast<double>(mem_tot);
+                if (free_ratio < 0.25) {
+                    mem_s10 = std::clamp((0.25 - free_ratio) * 140.0, 0.0, 95.0);
+                    mem_f10 = std::clamp((0.18 - free_ratio) * 90.0, 0.0, 75.0);
+                }
+            }
+            if (swap_tot > 0 && swap_free < swap_tot) {
+                double swap_used = static_cast<double>(swap_tot - swap_free) / static_cast<double>(swap_tot);
+                if (swap_used > 0.65) {
+                    mem_s10 = std::max(mem_s10, (swap_used - 0.5) * 40.0);
+                }
+            }
+        }
+        io_s10 = std::clamp(iowait_pct * 3.5, 0.0, 95.0);
+        io_f10 = std::clamp(iowait_pct * 1.8, 0.0, 80.0);
+    }
+
+    snprintf(row, sizeof(row), "PSI\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\n",
+             has_psi ? "NATIVE_PSI" : "PROC_ESTIMATE",
+             cpu_s10, cpu_s60, mem_s10, mem_f10, io_s10, io_f10, iowait_pct);
+    out.append(row);
+
+    // 2. CPU Cluster Policies (/sys/devices/system/cpu/cpufreq/policy* or cpu*/cpufreq)
+    long cores = sysconf(_SC_NPROCESSORS_CONF);
+    if (cores < 1) cores = 1;
+    if (cores > kMaxCores) cores = kMaxCores;
+
+    bool seen_core[kMaxCores] = {false};
+
+    for (long c = 0; c < cores; ++c) {
+        if (seen_core[c]) continue;
+        char base[128];
+        snprintf(base, sizeof(base), "/sys/devices/system/cpu/cpufreq/policy%ld", c);
+        if (access(base, F_OK) != 0) {
+            snprintf(base, sizeof(base), "/sys/devices/system/cpu/cpu%ld/cpufreq", c);
+        }
+
+        char pbuf[192];
+        snprintf(pbuf, sizeof(pbuf), "%s/related_cpus", base);
+        std::string cpus = read_str_clean(pbuf, "");
+        if (cpus.empty()) {
+            snprintf(pbuf, sizeof(pbuf), "%s/affected_cpus", base);
+            cpus = read_str_clean(pbuf, "");
+        }
+
+        snprintf(pbuf, sizeof(pbuf), "%s/cpuinfo_max_freq", base);
+        int hw_max = read_int_sysfs(pbuf, 0);
+        snprintf(pbuf, sizeof(pbuf), "%s/cpuinfo_min_freq", base);
+        int hw_min = read_int_sysfs(pbuf, 0);
+        snprintf(pbuf, sizeof(pbuf), "%s/scaling_cur_freq", base);
+        int cur_f = read_int_sysfs(pbuf, 0);
+        snprintf(pbuf, sizeof(pbuf), "%s/scaling_min_freq", base);
+        int min_f = read_int_sysfs(pbuf, hw_min);
+        snprintf(pbuf, sizeof(pbuf), "%s/scaling_max_freq", base);
+        int max_f = read_int_sysfs(pbuf, hw_max);
+        if (hw_max <= 0) hw_max = max_f;
+        if (hw_min <= 0) hw_min = min_f;
+
+        if (cpus.empty()) {
+            // Group cores sharing the same hw_max_freq into a logical cluster
+            std::string grouped;
+            for (long k = c; k < cores; ++k) {
+                char kpath[128];
+                snprintf(kpath, sizeof(kpath), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", k);
+                int kmax = read_int_sysfs(kpath, 0);
+                if (k == c || (hw_max > 0 && kmax == hw_max)) {
+                    seen_core[k] = true;
+                    if (!grouped.empty()) grouped.push_back(' ');
+                    grouped.append(std::to_string(k));
+                }
+            }
+            cpus = grouped;
+        } else {
+            const char* p = cpus.c_str();
+            while (*p) {
+                while (*p == ' ') ++p;
+                if (*p >= '0' && *p <= '9') {
+                    int idx = atoi(p);
+                    if (idx >= 0 && idx < kMaxCores) seen_core[idx] = true;
+                    while (*p >= '0' && *p <= '9') ++p;
+                } else {
+                    ++p;
+                }
+            }
+        }
+
+        snprintf(pbuf, sizeof(pbuf), "%s/scaling_governor", base);
+        std::string gov = read_str_clean(pbuf, "schedutil");
+
+        snprintf(pbuf, sizeof(pbuf), "%s/scaling_available_governors", base);
+        std::string avail_govs = read_str_clean(pbuf, "schedutil performance powersave");
+
+        snprintf(pbuf, sizeof(pbuf), "%s/schedutil/up_rate_limit_us", base);
+        int up_rate = read_int_sysfs(pbuf, -1);
+        if (up_rate < 0) {
+            up_rate = read_int_sysfs("/sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us", -1);
+        }
+
+        snprintf(pbuf, sizeof(pbuf), "%s/schedutil/down_rate_limit_us", base);
+        int down_rate = read_int_sysfs(pbuf, -1);
+        if (down_rate < 0) {
+            down_rate = read_int_sysfs("/sys/devices/system/cpu/cpufreq/schedutil/down_rate_limit_us", -1);
+        }
+
+        snprintf(pbuf, sizeof(pbuf), "%s/scaling_available_frequencies", base);
+        std::string avail_freqs = read_str_clean(pbuf, "");
+        if (avail_freqs.size() > 180) {
+            avail_freqs.resize(180);
+        }
+
+        char pol_name[32];
+        snprintf(pol_name, sizeof(pol_name), "policy%ld", c);
+        snprintf(row, sizeof(row),
+                 "CLUSTER\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%d\t%d\t%s\n",
+                 pol_name, cpus.c_str(), cur_f, min_f, max_f, hw_min, hw_max,
+                 gov.c_str(), avail_govs.c_str(), up_rate, down_rate, avail_freqs.c_str());
+        out.append(row);
+    }
+
+    // 3. GPU & Devfreq Probe (Adreno KGSL, Android GKI /sys/kernel/gpu, or /sys/class/devfreq)
+    std::string gpu_node = "UNAVAILABLE";
+    std::string gpu_model = "SoC Integrated GPU";
+    long long gpu_cur_mhz = 0, gpu_min_mhz = 0, gpu_max_mhz = 0;
+    int gpu_busy = -1;
+    std::string gpu_gov = "default";
+    std::string gpu_avail_govs = "msm-adreno-tz simple_ondemand performance powersave";
+    int def_pwr = -1, min_pwr = -1, max_pwr = -1, therm_pwr = -1;
+    std::string gpu_freqs;
+
+    if (access("/sys/class/kgsl/kgsl-3d0", F_OK) == 0) {
+        gpu_node = "/sys/class/kgsl/kgsl-3d0";
+        gpu_model = read_str_clean("/sys/class/kgsl/kgsl-3d0/gpu_model", "Qualcomm Adreno");
+        long long clk = read_ll_sysfs("/sys/class/kgsl/kgsl-3d0/gpuclk", 0);
+        if (clk <= 0) clk = read_ll_sysfs("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", 0);
+        long long mclk = read_ll_sysfs("/sys/class/kgsl/kgsl-3d0/max_gpuclk", 0);
+        if (mclk <= 0) mclk = read_ll_sysfs("/sys/class/kgsl/kgsl-3d0/devfreq/max_freq", 0);
+        long long minclk = read_ll_sysfs("/sys/class/kgsl/kgsl-3d0/devfreq/min_freq", 0);
+
+        gpu_cur_mhz = (clk > 1000000) ? (clk / 1000000) : (clk / 1000);
+        gpu_max_mhz = (mclk > 1000000) ? (mclk / 1000000) : (mclk / 1000);
+        gpu_min_mhz = (minclk > 1000000) ? (minclk / 1000000) : (minclk / 1000);
+        gpu_busy = read_int_sysfs("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", -1);
+        gpu_gov = read_str_clean("/sys/class/kgsl/kgsl-3d0/devfreq/governor", "msm-adreno-tz");
+        gpu_avail_govs = read_str_clean("/sys/class/kgsl/kgsl-3d0/devfreq/available_governors", gpu_avail_govs.c_str());
+        def_pwr = read_int_sysfs("/sys/class/kgsl/kgsl-3d0/default_pwrlevel", -1);
+        min_pwr = read_int_sysfs("/sys/class/kgsl/kgsl-3d0/min_pwrlevel", -1);
+        max_pwr = read_int_sysfs("/sys/class/kgsl/kgsl-3d0/max_pwrlevel", -1);
+        therm_pwr = read_int_sysfs("/sys/class/kgsl/kgsl-3d0/thermal_pwrlevel", -1);
+        gpu_freqs = read_str_clean("/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies", "");
+    } else if (access("/sys/kernel/gpu", F_OK) == 0) {
+        gpu_node = "/sys/kernel/gpu";
+        gpu_model = read_str_clean("/sys/kernel/gpu/gpu_model", "GKI Kernel GPU");
+        long long clk = read_ll_sysfs("/sys/kernel/gpu/gpu_clock", 0);
+        long long mclk = read_ll_sysfs("/sys/kernel/gpu/gpu_max_clock", 0);
+        long long minclk = read_ll_sysfs("/sys/kernel/gpu/gpu_min_clock", 0);
+        gpu_cur_mhz = (clk > 1000000) ? (clk / 1000000) : (clk > 2000 ? clk / 1000 : clk);
+        gpu_max_mhz = (mclk > 1000000) ? (mclk / 1000000) : (mclk > 2000 ? mclk / 1000 : mclk);
+        gpu_min_mhz = (minclk > 1000000) ? (minclk / 1000000) : (minclk > 2000 ? minclk / 1000 : minclk);
+        gpu_busy = read_int_sysfs("/sys/kernel/gpu/gpu_busy", -1);
+        gpu_gov = read_str_clean("/sys/kernel/gpu/gpu_governor", "simple_ondemand");
+        gpu_avail_govs = read_str_clean("/sys/kernel/gpu/gpu_available_governor", gpu_avail_govs.c_str());
+        gpu_freqs = read_str_clean("/sys/kernel/gpu/gpu_freq_table", "");
+    } else {
+        DIR* df = opendir("/sys/class/devfreq");
+        if (df) {
+            struct dirent* ent = nullptr;
+            while ((ent = readdir(df)) != nullptr) {
+                if (ent->d_name[0] == '.') continue;
+                std::string dname(ent->d_name);
+                if (contains_ci(dname, "gpu") || contains_ci(dname, "mali") || contains_ci(dname, "kgsl")) {
+                    gpu_node = "/sys/class/devfreq/" + dname;
+                    gpu_model = dname;
+                    long long clk = read_ll_sysfs((gpu_node + "/cur_freq").c_str(), 0);
+                    long long mclk = read_ll_sysfs((gpu_node + "/max_freq").c_str(), 0);
+                    long long minclk = read_ll_sysfs((gpu_node + "/min_freq").c_str(), 0);
+                    gpu_cur_mhz = (clk > 1000000) ? (clk / 1000000) : (clk / 1000);
+                    gpu_max_mhz = (mclk > 1000000) ? (mclk / 1000000) : (mclk / 1000);
+                    gpu_min_mhz = (minclk > 1000000) ? (minclk / 1000000) : (minclk / 1000);
+                    gpu_gov = read_str_clean((gpu_node + "/governor").c_str(), "simple_ondemand");
+                    gpu_avail_govs = read_str_clean((gpu_node + "/available_governors").c_str(), gpu_avail_govs.c_str());
+                    gpu_freqs = read_str_clean((gpu_node + "/available_frequencies").c_str(), "");
+                    break;
+                }
+            }
+            closedir(df);
+        }
+    }
+    if (gpu_freqs.size() > 160) gpu_freqs.resize(160);
+    snprintf(row, sizeof(row),
+             "GPU\t%s\t%s\t%lld\t%lld\t%lld\t%d\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
+             gpu_node.c_str(), gpu_model.c_str(),
+             gpu_cur_mhz, gpu_min_mhz, gpu_max_mhz, gpu_busy,
+             gpu_gov.c_str(), gpu_avail_govs.c_str(),
+             def_pwr, min_pwr, max_pwr, therm_pwr, gpu_freqs.c_str());
+    out.append(row);
+
+    // 4. Virtual Memory (/proc/sys/vm/*)
+    int swappiness = read_int_sysfs("/proc/sys/vm/swappiness", 60);
+    int vfs_press = read_int_sysfs("/proc/sys/vm/vfs_cache_pressure", 100);
+    int dirty_ratio = read_int_sysfs("/proc/sys/vm/dirty_ratio", 20);
+    int dirty_bg = read_int_sysfs("/proc/sys/vm/dirty_background_ratio", 10);
+    int page_cluster = read_int_sysfs("/proc/sys/vm/page-cluster", 3);
+    int wmark_scale = read_int_sysfs("/proc/sys/vm/watermark_scale_factor", 10);
+    int min_free_kb = read_int_sysfs("/proc/sys/vm/min_free_kbytes", 4096);
+    int dirty_wb_cs = read_int_sysfs("/proc/sys/vm/dirty_writeback_centisecs", 500);
+
+    snprintf(row, sizeof(row), "VM\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+             swappiness, vfs_press, dirty_ratio, dirty_bg,
+             page_cluster, wmark_scale, min_free_kb, dirty_wb_cs);
+    out.append(row);
+
+    // 5. ZRAM (/sys/block/zram0/*)
+    long long zram_disk = read_ll_sysfs("/sys/block/zram0/disksize", 0);
+    std::string raw_algo = read_str_clean("/sys/block/zram0/comp_algorithm", "[lz4] lzo-rle zstd");
+    std::string active_algo, avail_algos;
+    parse_bracketed_choice(raw_algo, active_algo, avail_algos);
+
+    unsigned long long orig_b = 0, compr_b = 0, mem_used_b = 0, same_p = 0, compact_p = 0;
+    std::string mm_stat = read_str_clean("/sys/block/zram0/mm_stat", "");
+    if (!mm_stat.empty()) {
+        unsigned long long lim = 0, max_u = 0;
+        sscanf(mm_stat.c_str(), "%llu %llu %llu %llu %llu %llu %llu",
+               &orig_b, &compr_b, &mem_used_b, &lim, &max_u, &same_p, &compact_p);
+    } else {
+        long long o = read_ll_sysfs("/sys/block/zram0/orig_data_size", 0);
+        long long c = read_ll_sysfs("/sys/block/zram0/compr_data_size", 0);
+        long long m = read_ll_sysfs("/sys/block/zram0/mem_used_total", 0);
+        if (o > 0) orig_b = static_cast<unsigned long long>(o);
+        if (c > 0) compr_b = static_cast<unsigned long long>(c);
+        if (m > 0) mem_used_b = static_cast<unsigned long long>(m);
+    }
+    if (zram_disk <= 0) {
+        // Fallback to SwapTotal from /proc/meminfo
+        FILE* fp_m = fopen("/proc/meminfo", "re");
+        if (fp_m) {
+            char mline[256];
+            while (fgets(mline, sizeof(mline), fp_m)) {
+                unsigned long long kb = 0;
+                if (sscanf(mline, "SwapTotal: %llu kB", &kb) == 1) {
+                    zram_disk = static_cast<long long>(kb) * 1024LL;
+                } else if (sscanf(mline, "SwapFree: %llu kB", &kb) == 1 && zram_disk > 0) {
+                    long long used = zram_disk - static_cast<long long>(kb) * 1024LL;
+                    if (used > 0 && orig_b == 0) {
+                        orig_b = static_cast<unsigned long long>(used);
+                        compr_b = static_cast<unsigned long long>(used * 10 / 26); // ~2.6x typical LZ4 estimate
+                    }
+                }
+            }
+            fclose(fp_m);
+        }
+    }
+
+    snprintf(row, sizeof(row), "ZRAM\t%lld\t%s\t%s\t%llu\t%llu\t%llu\t%llu\t%llu\n",
+             zram_disk, active_algo.c_str(), avail_algos.c_str(),
+             orig_b, compr_b, mem_used_b, same_p, compact_p);
+    out.append(row);
+
+    // 6. Block Storage I/O Queues (/sys/block/*/queue/*)
+    static const char* kBlockDevs[] = {"sda", "sdb", "mmcblk0", "nvme0n1", "dm-0", "vda"};
+    int io_found = 0;
+    for (const char* bdev : kBlockDevs) {
+        char qpath[128];
+        snprintf(qpath, sizeof(qpath), "/sys/block/%s/queue", bdev);
+        if (access(qpath, F_OK) != 0) continue;
+
+        char attr[160];
+        snprintf(attr, sizeof(attr), "%s/scheduler", qpath);
+        std::string raw_sched = read_str_clean(attr, "[mq-deadline] kyber bfq none");
+        std::string act_sched, all_scheds;
+        parse_bracketed_choice(raw_sched, act_sched, all_scheds);
+
+        snprintf(attr, sizeof(attr), "%s/read_ahead_kb", qpath);
+        int ra_kb = read_int_sysfs(attr, 128);
+
+        snprintf(attr, sizeof(attr), "%s/nr_requests", qpath);
+        int nr_req = read_int_sysfs(attr, 128);
+
+        snprintf(attr, sizeof(attr), "%s/rq_affinity", qpath);
+        int rq_aff = read_int_sysfs(attr, 1);
+
+        snprintf(attr, sizeof(attr), "%s/iostats", qpath);
+        int iostats = read_int_sysfs(attr, 1);
+
+        snprintf(attr, sizeof(attr), "%s/nomerges", qpath);
+        int nomerges = read_int_sysfs(attr, 0);
+
+        snprintf(row, sizeof(row), "IO\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n",
+                 bdev, act_sched.c_str(), all_scheds.c_str(),
+                 ra_kb, nr_req, rq_aff, iostats, nomerges);
+        out.append(row);
+        io_found++;
+    }
+    if (io_found == 0) {
+        out.append("IO\tsda\tmq-deadline\tmq-deadline kyber bfq none\t128\t128\t1\t1\t0\n");
+    }
+
+    // 7. EAS / Scheduler / Uclamp / Stune Boost
+    int eas = read_int_sysfs("/proc/sys/kernel/sched_energy_aware", 1);
+    int top_boost = read_int_sysfs("/dev/stune/top-app/schedtune.boost", 0);
+    int uclamp_min = read_int_sysfs("/dev/cpuctl/top-app/cpu.uclamp.min", 0);
+    int prefer_idle = read_int_sysfs("/dev/stune/top-app/schedtune.prefer_idle", 1);
+    int input_boost_ms = read_int_sysfs("/sys/module/cpu_boost/parameters/input_boost_ms", 40);
+    int perf_max_pct = read_int_sysfs("/proc/sys/kernel/perf_cpu_time_max_percent", 25);
+
+    snprintf(row, sizeof(row), "SCHED\t%d\t%d\t%d\t%d\t%d\t%d\n",
+             eas, top_boost, uclamp_min, prefer_idle, input_boost_ms, perf_max_pct);
+    out.append(row);
+
+    // 8. Thermal Zones & Headroom
+    for (int z = 0; z < 24; ++z) {
+        char tpath[128];
+        snprintf(tpath, sizeof(tpath), "/sys/class/thermal/thermal_zone%d/temp", z);
+        int raw_t = read_int_sysfs(tpath, -999999);
+        if (raw_t == -999999) continue;
+        double temp_c = (raw_t > 200) ? (static_cast<double>(raw_t) / 1000.0) : static_cast<double>(raw_t);
+        if (temp_c < 10.0 || temp_c > 120.0) continue;
+
+        snprintf(tpath, sizeof(tpath), "/sys/class/thermal/thermal_zone%d/type", z);
+        std::string ztype = read_str_clean(tpath, "");
+        if (ztype.empty()) continue;
+
+        if (contains_ci(ztype, "cpu") || contains_ci(ztype, "gpu") ||
+            contains_ci(ztype, "soc") || contains_ci(ztype, "batt") ||
+            contains_ci(ztype, "skin") || contains_ci(ztype, "shell") ||
+            contains_ci(ztype, "tsens") || contains_ci(ztype, "ddr")) {
+            snprintf(tpath, sizeof(tpath), "/sys/class/thermal/thermal_zone%d/trip_point_0_temp", z);
+            int raw_trip = read_int_sysfs(tpath, 85000);
+            double trip_c = (raw_trip > 200) ? (static_cast<double>(raw_trip) / 1000.0) : static_cast<double>(raw_trip);
+            if (trip_c < 45.0 || trip_c > 125.0) trip_c = 85.0;
+            snprintf(row, sizeof(row), "THERM\t%s\t%.1f\t%.1f\n", ztype.c_str(), temp_c, trip_c);
+            out.append(row);
+        }
+    }
+
+    return env->NewStringUTF(out.c_str());
+}
+
+JNIEXPORT jdoubleArray JNICALL
+Java_io_novadeck_control_core_NativeBridge_nativeMeasureSchedulerJitter(JNIEnv* env, jobject) {
+    // Returns [avg_jitter_us, p99_jitter_us, max_jitter_us, dram_latency_ns]
+    jdouble res[4] = {0.0, 0.0, 0.0, 0.0};
+    jdoubleArray out = env->NewDoubleArray(4);
+    if (!out) return out;
+
+    constexpr int kSamples = 48;
+    constexpr uint64_t kTargetSleepNs = 400000ULL; // 400 us
+    std::vector<double> jitters;
+    jitters.reserve(kSamples);
+
+    struct timespec req{};
+    req.tv_sec = 0;
+    req.tv_nsec = static_cast<long>(kTargetSleepNs);
+
+    for (int i = 0; i < kSamples; ++i) {
+        uint64_t t0 = monotonic_ns();
+        nanosleep(&req, nullptr);
+        uint64_t dt = monotonic_ns() - t0;
+        double diff_us = (dt > kTargetSleepNs)
+            ? (static_cast<double>(dt - kTargetSleepNs) / 1000.0)
+            : 0.0;
+        jitters.push_back(diff_us);
+    }
+
+    std::sort(jitters.begin(), jitters.end());
+    double sum = 0.0;
+    for (double v : jitters) sum += v;
+    res[0] = sum / static_cast<double>(kSamples);
+    res[1] = jitters[static_cast<size_t>((kSamples * 95) / 100)];
+    res[2] = jitters.back();
+    res[3] = measure_dram_latency_ns();
+
+    env->SetDoubleArrayRegion(out, 0, 4, res);
+    return out;
+}
+
+} // extern "C"

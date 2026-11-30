@@ -53,6 +53,7 @@ import io.novadeck.control.ui.screens.AppManagerScreen
 import io.novadeck.control.ui.screens.BenchmarkScreen
 import io.novadeck.control.ui.screens.HardwareTesterScreen
 import io.novadeck.control.ui.screens.HomeScreen
+import io.novadeck.control.ui.screens.KernelTunerScreen
 import io.novadeck.control.ui.screens.LiveMonitorScreen
 import io.novadeck.control.ui.screens.PrivacyAuditScreen
 import io.novadeck.control.ui.screens.StorageCheckerScreen
@@ -99,6 +100,8 @@ private fun NovaDeckShell(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { routes.size })
     val scope = rememberCoroutineScope()
 
+    var tunerTabReq by remember { mutableIntStateOf(0) }
+    var tunerNonce by remember { mutableIntStateOf(0) }
     var monitorTabReq by remember { mutableIntStateOf(0) }
     var monitorNonce by remember { mutableIntStateOf(0) }
     var storageTabReq by remember { mutableIntStateOf(0) }
@@ -115,6 +118,7 @@ private fun NovaDeckShell(
     fun navigateTo(route: DeckRoute, subTab: Int? = null) {
         if (subTab != null) {
             when (route) {
+                DeckRoute.TUNER -> { tunerTabReq = subTab; tunerNonce++ }
                 DeckRoute.MONITOR -> { monitorTabReq = subTab; monitorNonce++ }
                 DeckRoute.STORAGE -> { storageTabReq = subTab; storageNonce++ }
                 DeckRoute.APPS -> { appsTabReq = subTab; appsNonce++ }
@@ -165,6 +169,11 @@ private fun NovaDeckShell(
                         telemetry = telemetry,
                         perfController = perfController,
                         onNavigate = { route, subTab -> navigateTo(route, subTab) }
+                    )
+                    DeckRoute.TUNER -> KernelTunerScreen(
+                        telemetry = telemetry,
+                        requestedTab = tunerTabReq,
+                        requestNonce = tunerNonce
                     )
                     DeckRoute.MONITOR -> LiveMonitorScreen(
                         telemetry = telemetry,
@@ -340,6 +349,7 @@ private fun BottomDeckNav(
     val navScroll = rememberScrollState()
     val items = listOf(
         DeckRoute.HOME to stringResource(R.string.nav_home),
+        DeckRoute.TUNER to stringResource(R.string.nav_tuner),
         DeckRoute.MONITOR to stringResource(R.string.nav_monitor),
         DeckRoute.STORAGE to stringResource(R.string.nav_storage),
         DeckRoute.APPS to stringResource(R.string.nav_apps),
