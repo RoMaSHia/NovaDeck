@@ -2,6 +2,7 @@ package io.novadeck.control.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -42,6 +44,7 @@ import io.novadeck.control.core.CpuClusterPolicy
 import io.novadeck.control.core.FindingSeverity
 import io.novadeck.control.core.KernelTopologySnapshot
 import io.novadeck.control.core.KernelTunerEngine
+import io.novadeck.control.core.SystemToggleController
 import io.novadeck.control.core.TelemetryEngine
 import io.novadeck.control.core.TunerExecutionReport
 import io.novadeck.control.core.TunerPreset
@@ -77,7 +80,6 @@ fun KernelTunerScreen(
     var lastReport by remember { mutableStateOf<TunerExecutionReport?>(null) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
-    // Custom VM & I/O editable states
     var editSwappiness by remember { mutableIntStateOf(60) }
     var editVfsPressure by remember { mutableIntStateOf(100) }
     var editPageCluster by remember { mutableIntStateOf(0) }
@@ -88,11 +90,9 @@ fun KernelTunerScreen(
     var editDisableIoStats by remember { mutableStateOf(true) }
     var editAnimScale by remember { mutableFloatStateOf(0.5f) }
 
-    // Per-cluster custom governor & ceiling percentage
     val clusterGovMap = remember { mutableStateMapOf<String, String>() }
     val clusterCapPctMap = remember { mutableStateMapOf<String, Int>() }
 
-    // Selected preset for ADB script generator
     var scriptPreset by remember { mutableStateOf(TunerPreset.MAX_FPS_GAMING) }
 
     fun syncEditorsFromSnapshot(snap: KernelTopologySnapshot) {
@@ -132,6 +132,15 @@ fun KernelTunerScreen(
             snapshot = snap
             syncEditorsFromSnapshot(snap)
             scanning = false
+        }
+    }
+
+    fun connectShizuku() {
+        SystemToggleController.requestShizukuPermissionAndUnlock(context) { ok ->
+            if (ok) {
+                statusBanner = context.getString(R.string.priv_auto_ready_desc)
+            }
+            triggerHardwareScan(elevateRoot = false)
         }
     }
 
@@ -194,14 +203,14 @@ fun KernelTunerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             tabLabels.forEachIndexed { idx, title ->
                 DeckChip(
@@ -237,10 +246,15 @@ fun KernelTunerScreen(
                         snap = snap,
                         scanning = scanning,
                         busyAction = busyAction,
-                        lastReport = lastReport,
                         statusBanner = statusBanner,
                         onRescan = { triggerHardwareScan(elevateRoot = false) },
-                        onElevate = { triggerHardwareScan(elevateRoot = true) },
+                        onElevate = {
+                            if (SystemToggleController.isShizukuRunning() && !SystemToggleController.hasShizukuPermission()) {
+                                connectShizuku()
+                            } else {
+                                triggerHardwareScan(elevateRoot = true)
+                            }
+                        },
                         onApplyPreset = { runPreset(it) },
                         onRollback = { runRollback() },
                         onOpenAdbTab = { scope.launch { pagerState.animateScrollToPage(3) } }
@@ -337,6 +351,7 @@ fun KernelTunerScreen(
                         scriptPreset = scriptPreset,
                         onSelectPreset = { scriptPreset = it },
                         statusBanner = statusBanner,
+                        onConnectShizuku = { connectShizuku() },
                         onRunArtCompile = {
                             if (busyAction) return@AdbAndShizukuPage
                             busyAction = true
@@ -361,7 +376,7 @@ fun KernelTunerScreen(
                                 statusBanner = if (path.isNotEmpty()) {
                                     context.getString(R.string.tuner_adb_exported, path)
                                 } else {
-                                    "Failed to export script"
+                                    "Failed to export"
                                 }
                             }
                         }
@@ -377,7 +392,6 @@ private fun RadarAndPresetsPage(
     snap: KernelTopologySnapshot,
     scanning: Boolean,
     busyAction: Boolean,
-    lastReport: TunerExecutionReport?,
     statusBanner: String?,
     onRescan: () -> Unit,
     onElevate: () -> Unit,
@@ -385,6 +399,8 @@ private fun RadarAndPresetsPage(
     onRollback: () -> Unit,
     onOpenAdbTab: () -> Unit
 ) {
+    var showTechDetails by remember { mutableStateOf(false) }
+
     val tierColor = when (snap.privilege.activeTier) {
         AccessTier.ROOT_KERNEL -> BrutalistColors.StatusNominal
         AccessTier.ADB_SHIZUKU -> BrutalistColors.SignalAccent
@@ -400,137 +416,20 @@ private fun RadarAndPresetsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 01 // PRIVILEGE & ANTI-BRICK GUARD
+        // 1. Mode Presets FIRST (Immediate, pleasant, 1-tap value!)
         DeckPanel(
-            title = stringResource(R.string.tuner_tag_privilege),
-            ledColor = tierColor,
+            title = stringResource(R.string.tuner_tag_presets),
+            ledColor = BrutalistColors.SignalAccent,
             headerAction = {
                 Text(
                     text = tierLabel,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = tierColor
                 )
             }
-        ) {
-            KeyValueRow(stringResource(R.string.tuner_priv_engine), snap.privilege.rootProviderLabel, tierColor)
-            KeyValueRow(
-                stringResource(R.string.tuner_priv_secure_settings),
-                if (snap.privilege.hasWriteSecureSettings) "GRANTED" else "NOT GRANTED (ADB/SHIZUKU)",
-                if (snap.privilege.hasWriteSecureSettings) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution
-            )
-            KeyValueRow(
-                stringResource(R.string.tuner_priv_vault),
-                stringResource(R.string.tuner_priv_vault_fmt, snap.backedUpKeysCount),
-                BrutalistColors.SignalAccent
-            )
-            KeyValueRow(
-                stringResource(R.string.tuner_priv_active_preset),
-                snap.activePresetName,
-                BrutalistColors.BoneInk
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.tuner_safety_banner),
-                style = DeckType.Caption,
-                color = BrutalistColors.StatusNominal
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DeckButton(
-                    text = if (scanning) stringResource(R.string.stor_btn_scanning) else stringResource(R.string.tuner_btn_rescan),
-                    onClick = onRescan,
-                    enabled = !scanning && !busyAction,
-                    modifier = Modifier.weight(1f)
-                )
-                DeckButton(
-                    text = stringResource(R.string.tuner_btn_elevate),
-                    onClick = onElevate,
-                    enabled = !scanning && !busyAction,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            DeckButton(
-                text = stringResource(R.string.tuner_btn_rollback),
-                onClick = onRollback,
-                danger = true,
-                enabled = !scanning && !busyAction,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // 02 // PSI PRESSURE STALL & SCHEDULER JITTER RADAR
-        DeckPanel(
-            title = stringResource(R.string.tuner_tag_psi),
-            ledColor = if (snap.jitter.p95JitterUs < 350.0) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution,
-            headerAction = {
-                Text(
-                    text = snap.psi.source,
-                    style = DeckType.Caption,
-                    color = BrutalistColors.SignalAccent
-                )
-            }
-        ) {
-            KeyValueRow(
-                stringResource(R.string.tuner_psi_cpu),
-                String.format(Locale.US, "avg10: %.2f%% · avg60: %.2f%%", snap.psi.cpuSome10, snap.psi.cpuSome60)
-            )
-            SegmentedBarMeter(
-                fraction = (snap.psi.cpuSome10.toFloat() / 50f).coerceIn(0f, 1f),
-                activeColor = if (snap.psi.cpuSome10 > 20.0) BrutalistColors.StatusFault else BrutalistColors.SignalAccent
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            KeyValueRow(
-                stringResource(R.string.tuner_psi_mem),
-                String.format(Locale.US, "some: %.2f%% · full: %.2f%%", snap.psi.memSome10, snap.psi.memFull10)
-            )
-            SegmentedBarMeter(
-                fraction = (snap.psi.memSome10.toFloat() / 35f).coerceIn(0f, 1f),
-                activeColor = if (snap.psi.memFull10 > 2.5) BrutalistColors.StatusFault else BrutalistColors.StatusNominal
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            KeyValueRow(
-                stringResource(R.string.tuner_psi_io),
-                String.format(Locale.US, "some: %.2f%% · iowait: %.2f%%", snap.psi.ioSome10, snap.psi.ioWaitPct)
-            )
-            SegmentedBarMeter(
-                fraction = (snap.psi.ioSome10.toFloat() / 35f).coerceIn(0f, 1f),
-                activeColor = if (snap.psi.ioSome10 > 10.0) BrutalistColors.StatusCaution else BrutalistColors.TitaniumTrace
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            KeyValueRow(
-                stringResource(R.string.tuner_jitter_lbl),
-                String.format(
-                    Locale.US,
-                    "AVG %.0f µs · P95 %.0f µs · MAX %.0f µs",
-                    snap.jitter.avgJitterUs,
-                    snap.jitter.p95JitterUs,
-                    snap.jitter.maxJitterUs
-                ),
-                valueColor = BrutalistColors.SignalAccent
-            )
-            KeyValueRow(
-                stringResource(R.string.bench_dram_lat),
-                String.format(Locale.US, "%.1f ns", snap.jitter.dramLatencyNs)
-            )
-        }
-
-        // 03 // 1-TAP ENGINE TUNING PRESETS
-        DeckPanel(
-            title = stringResource(R.string.tuner_tag_presets),
-            ledColor = BrutalistColors.SignalAccent
         ) {
             val presets = listOf(
                 Triple(
@@ -550,49 +449,46 @@ private fun RadarAndPresetsPage(
                 )
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((preset, title, desc) in presets) {
                     val isCurrent = snap.activePresetName == preset.name
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(BrutalistColors.ObsidianBg)
                             .border(
                                 1.dp,
                                 if (isCurrent) BrutalistColors.SignalAccent else BrutalistColors.HairlineBorder,
-                                RoundedCornerShape(2.dp)
+                                RoundedCornerShape(14.dp)
                             )
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
                                 text = title,
-                                style = DeckType.DataMono,
-                                color = if (isCurrent) BrutalistColors.SignalAccent else BrutalistColors.BoneInk,
-                                modifier = Modifier.weight(1f)
+                                style = DeckType.Label,
+                                color = if (isCurrent) BrutalistColors.SignalAccent else BrutalistColors.BoneInk
                             )
-                            DeckChip(
-                                text = if (isCurrent) stringResource(R.string.tuner_btn_active) else stringResource(R.string.tuner_btn_apply),
-                                selected = true,
-                                onClick = { onApplyPreset(preset) }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = desc,
+                                style = DeckType.Caption
                             )
                         }
-                        Text(
-                            text = desc,
-                            style = DeckType.Caption,
-                            color = BrutalistColors.TungstenMute
+                        DeckChip(
+                            text = if (isCurrent) stringResource(R.string.tuner_btn_active) else stringResource(R.string.tuner_btn_apply),
+                            selected = true,
+                            onClick = { onApplyPreset(preset) }
                         )
                     }
                 }
             }
 
             if (statusBanner != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = statusBanner,
                     style = DeckType.DataMono,
@@ -600,115 +496,138 @@ private fun RadarAndPresetsPage(
                 )
             }
 
-            if (lastReport != null && lastReport.executionLog.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
-                        .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    for (logLine in lastReport.executionLog.take(6)) {
-                        Text(
-                            text = "» $logLine",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = BrutalistColors.TungstenMute
-                        )
-                    }
-                }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DeckButton(
+                    text = stringResource(R.string.tuner_btn_elevate),
+                    onClick = onElevate,
+                    enabled = !scanning && !busyAction,
+                    modifier = Modifier.weight(1f)
+                )
+                DeckButton(
+                    text = stringResource(R.string.tuner_btn_rollback_short),
+                    onClick = onRollback,
+                    danger = true,
+                    enabled = !scanning && !busyAction
+                )
             }
         }
 
-        // 04 // DETECTED HARDWARE & KERNEL BOTTLENECKS
+        // 2. Bottlenecks (Clean & Scannable)
         DeckPanel(
             title = stringResource(R.string.tuner_tag_bottlenecks),
             ledColor = if (snap.bottlenecks.isEmpty()) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution,
             headerAction = {
-                Text(
-                    text = "${snap.bottlenecks.size}",
-                    style = DeckType.DataMono,
-                    color = if (snap.bottlenecks.isEmpty()) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution
+                DeckChip(
+                    text = "↻",
+                    selected = false,
+                    onClick = onRescan
                 )
             }
         ) {
             if (snap.bottlenecks.isEmpty()) {
                 Text(
                     text = stringResource(R.string.tuner_bneck_none),
-                    style = DeckType.DataMono,
+                    style = DeckType.Body,
                     color = BrutalistColors.StatusNominal
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (b in snap.bottlenecks) {
                         val sevColor = when (b.severity) {
                             FindingSeverity.CRITICAL -> BrutalistColors.StatusFault
                             FindingSeverity.WARN -> BrutalistColors.StatusCaution
                             FindingSeverity.OPTIMAL -> BrutalistColors.StatusNominal
                         }
-                        val reqBadge = when (b.requiredTier) {
-                            AccessTier.ROOT_KERNEL -> "ROOT / SYSFS"
-                            AccessTier.ADB_SHIZUKU -> "ADB / SHIZUKU"
-                            AccessTier.STANDARD_USER -> "USER API"
-                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
-                                .border(1.dp, sevColor.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                                .padding(9.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrutalistColors.ObsidianBg)
+                                .border(1.dp, sevColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = b.title,
-                                    style = DeckType.DataMono,
-                                    color = sevColor,
-                                    modifier = Modifier.weight(1f).padding(end = 6.dp)
-                                )
-                                Text(
-                                    text = reqBadge,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.5.sp,
-                                    color = BrutalistColors.SignalAccent
-                                )
-                            }
                             Text(
-                                text = "${stringResource(R.string.opt_lbl_wrong)} ${b.technicalDetail}",
-                                style = DeckType.Caption,
-                                color = BrutalistColors.BoneInk
+                                text = b.title,
+                                style = DeckType.Label,
+                                color = sevColor
                             )
                             Text(
-                                text = "${stringResource(R.string.opt_lbl_do)} ${b.recommendation}",
-                                style = DeckType.Caption,
-                                color = BrutalistColors.TungstenMute
-                            )
-                            Text(
-                                text = "$ ${b.quickFixCommand}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.5.sp,
-                                color = BrutalistColors.SignalAccent
+                                text = b.recommendation,
+                                style = DeckType.Body
                             )
                         }
                     }
                 }
                 if (!snap.privilege.hasRootSu) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(
                         text = stringResource(R.string.tuner_btn_open_adb_pack),
                         onClick = onOpenAdbTab,
-                        primary = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
+        }
+
+        // 3. System Latency & PSI Radar (clean gauges + collapsible extra details)
+        DeckPanel(
+            title = stringResource(R.string.tuner_tag_psi),
+            ledColor = if (snap.jitter.p95JitterUs < 350.0) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution
+        ) {
+            KeyValueRow(
+                stringResource(R.string.tuner_psi_cpu),
+                String.format(Locale.US, "%.1f%%", snap.psi.cpuSome10)
+            )
+            SegmentedBarMeter(
+                fraction = (snap.psi.cpuSome10.toFloat() / 50f).coerceIn(0f, 1f),
+                activeColor = BrutalistColors.SignalAccent
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            KeyValueRow(
+                stringResource(R.string.tuner_psi_mem),
+                String.format(Locale.US, "%.1f%%", snap.psi.memSome10)
+            )
+            SegmentedBarMeter(
+                fraction = (snap.psi.memSome10.toFloat() / 35f).coerceIn(0f, 1f),
+                activeColor = BrutalistColors.StatusNominal
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            KeyValueRow(
+                stringResource(R.string.tuner_psi_io),
+                String.format(Locale.US, "%.1f%%", snap.psi.ioSome10)
+            )
+            SegmentedBarMeter(
+                fraction = (snap.psi.ioSome10.toFloat() / 35f).coerceIn(0f, 1f),
+                activeColor = BrutalistColors.TitaniumTrace
+            )
+
+            if (showTechDetails) {
+                Spacer(modifier = Modifier.height(10.dp))
+                KeyValueRow(
+                    stringResource(R.string.tuner_jitter_lbl),
+                    String.format(Locale.US, "P95 %.0f µs · AVG %.0f µs", snap.jitter.p95JitterUs, snap.jitter.avgJitterUs),
+                    BrutalistColors.SignalAccent
+                )
+                KeyValueRow(stringResource(R.string.bench_dram_lat), String.format(Locale.US, "%.1f ns", snap.jitter.dramLatencyNs))
+                KeyValueRow(stringResource(R.string.tuner_priv_engine), snap.privilege.rootProviderLabel)
+                KeyValueRow(stringResource(R.string.tuner_priv_vault), stringResource(R.string.tuner_priv_vault_fmt, snap.backedUpKeysCount))
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (showTechDetails) stringResource(R.string.action_hide_details) else stringResource(R.string.action_show_details),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BrutalistColors.SignalAccent,
+                modifier = Modifier.clickable { showTechDetails = !showTechDetails }
+            )
         }
     }
 }
@@ -725,50 +644,36 @@ private fun CpuAndGpuPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 01 // CPU CLUSTERS & GOVERNOR / ECO-CAP TUNING
         for (cl in snap.clusters) {
             val selectedGov = clusterGovMap[cl.policyId] ?: cl.governor
             val selectedCap = clusterCapPctMap[cl.policyId] ?: 100
             val targetMaxMhz = ((cl.hwMaxFreqKhz * selectedCap.toLong()) / 100_000L).toInt()
 
             DeckPanel(
-                title = "${cl.policyId.uppercase(Locale.US)} // ${cl.roleLabel}",
+                title = "${cl.policyId.uppercase(Locale.US)} · ${cl.roleLabel.substringAfter("//").trim()}",
                 ledColor = if (cl.isThrottled) BrutalistColors.StatusFault else BrutalistColors.SignalAccent,
                 headerAction = {
                     Text(
-                        text = "CPUs: ${cl.cpus}",
-                        style = DeckType.Caption,
-                        color = BrutalistColors.BoneInk
+                        text = "Ядра ${cl.cpus}",
+                        style = DeckType.Caption
                     )
                 }
             ) {
                 KeyValueRow(
                     stringResource(R.string.tuner_cpu_freq_range),
-                    "${cl.curFreqKhz / 1000} MHz (${cl.minFreqKhz / 1000}..${cl.maxFreqKhz / 1000} / HW ${cl.hwMaxFreqKhz / 1000} MHz)",
+                    "${cl.curFreqKhz / 1000} / ${cl.hwMaxFreqKhz / 1000} МГц",
                     if (cl.isThrottled) BrutalistColors.StatusCaution else BrutalistColors.SignalAccent
                 )
                 KeyValueRow(stringResource(R.string.tuner_cpu_gov), cl.governor)
-                if (cl.upRateLimitUs >= 0 || cl.downRateLimitUs >= 0) {
-                    KeyValueRow(
-                        stringResource(R.string.tuner_cpu_ratelimits),
-                        "UP: ${cl.upRateLimitUs} µs · DOWN: ${cl.downRateLimitUs} µs"
-                    )
-                }
 
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.tuner_cpu_select_gov),
-                    style = DeckType.Caption,
-                    color = BrutalistColors.TungstenMute
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     for (gov in cl.availableGovernors) {
                         DeckChip(
@@ -779,20 +684,19 @@ private fun CpuAndGpuPage(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.tuner_cpu_select_cap, selectedCap, targetMaxMhz),
-                    style = DeckType.Caption,
-                    color = BrutalistColors.TungstenMute
+                    style = DeckType.Caption
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     for (pct in listOf(100, 90, 82, 70)) {
                         DeckChip(
-                            text = if (pct == 82) "82% ECO" else "$pct%",
+                            text = if (pct == 82) "82% Эко" else "$pct%",
                             selected = selectedCap == pct,
                             onClick = { clusterCapPctMap[cl.policyId] = pct },
                             modifier = Modifier.weight(1f)
@@ -800,7 +704,7 @@ private fun CpuAndGpuPage(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 DeckButton(
                     text = stringResource(R.string.tuner_btn_apply_cluster, cl.policyId.uppercase(Locale.US)),
                     onClick = { onApplyCluster(cl, selectedGov, selectedCap) },
@@ -811,56 +715,20 @@ private fun CpuAndGpuPage(
             }
         }
 
-        // 02 // GPU & DEVFREQ
         DeckPanel(
             title = stringResource(R.string.tuner_tag_gpu),
             ledColor = BrutalistColors.SignalAccent
         ) {
-            KeyValueRow("GPU MODEL", snap.gpu.model, BrutalistColors.SignalAccent)
-            KeyValueRow("SYSFS NODE", snap.gpu.nodePath)
+            KeyValueRow("GPU", snap.gpu.model, BrutalistColors.SignalAccent)
             KeyValueRow(
-                "CLOCK / BUSY",
-                "${snap.gpu.curMhz} MHz (MAX ${snap.gpu.maxMhz} MHz) · ${if (snap.gpu.busyPct >= 0) "${snap.gpu.busyPct}%" else "N/A"}"
+                "Частота",
+                "${snap.gpu.curMhz} МГц (макс. ${snap.gpu.maxMhz} МГц)"
             )
-            KeyValueRow("GOVERNOR", snap.gpu.governor)
-            if (snap.gpu.defaultPwrLevel >= 0) {
-                KeyValueRow(
-                    "ADRENO PWRLEVEL",
-                    "DEFAULT: ${snap.gpu.defaultPwrLevel} (MAX 0 .. MIN ${snap.gpu.minPwrLevel} · THERM ${snap.gpu.thermalPwrLevel})"
-                )
-            }
+            KeyValueRow("Алгоритм", snap.gpu.governor)
             KeyValueRow(
-                "DISPLAY REFRESH",
-                "${snap.sysFlags.currentRefreshHz} Hz / MAX ${snap.sysFlags.maxSupportedRefreshHz} Hz"
+                "Экран",
+                "${snap.sysFlags.currentRefreshHz} / ${snap.sysFlags.maxSupportedRefreshHz} Гц"
             )
-        }
-
-        // 03 // EAS SCHEDULER & THERMAL HEADROOM
-        DeckPanel(
-            title = stringResource(R.string.tuner_tag_sched_therm),
-            ledColor = BrutalistColors.StatusNominal
-        ) {
-            KeyValueRow("EAS (ENERGY AWARE)", if (snap.sched.easEnabled == 1) "ENABLED (1)" else "DISABLED (0)")
-            KeyValueRow("TOP-APP UCLAMP.MIN", "${snap.sched.topAppUclampMin}")
-            KeyValueRow("SCHEDTUNE BOOST", "${snap.sched.topAppBoost} · PREFER_IDLE=${snap.sched.preferIdle}")
-            KeyValueRow("CPU INPUT BOOST", "${snap.sched.inputBoostMs} ms")
-
-            if (snap.thermalZones.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                for (tz in snap.thermalZones) {
-                    KeyValueRow(
-                        label = "THERM // ${tz.zoneName}",
-                        value = String.format(
-                            Locale.US,
-                            "%.1f°C (TRIP %.0f°C · -%.1f°C HEADROOM)",
-                            tz.tempC,
-                            tz.tripPointC,
-                            tz.headroomC
-                        ),
-                        valueColor = if (tz.tempC >= 55.0) BrutalistColors.StatusCaution else BrutalistColors.BoneInk
-                    )
-                }
-            }
         }
     }
 }
@@ -894,213 +762,80 @@ private fun VmZramAndIoPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 01 // ZRAM COMPRESSION ENGINE
         DeckPanel(
             title = stringResource(R.string.tuner_tag_zram),
             ledColor = BrutalistColors.SignalAccent
         ) {
-            KeyValueRow("ZRAM DISKSIZE", formatBytesCompact(snap.zram.disksizeBytes), BrutalistColors.SignalAccent)
-            KeyValueRow("ACTIVE ALGORITHM", "${snap.zram.activeAlgo} (${snap.zram.availableAlgos.joinToString(" ")})")
+            KeyValueRow("Объём ZRAM", formatBytesCompact(snap.zram.disksizeBytes), BrutalistColors.SignalAccent)
+            KeyValueRow("Алгоритм", snap.zram.activeAlgo)
             KeyValueRow(
-                "ORIGINAL / COMPRESSED",
-                "${formatBytesCompact(snap.zram.origDataBytes)} → ${formatBytesCompact(snap.zram.comprDataBytes)}"
-            )
-            KeyValueRow(
-                "COMPRESSION RATIO",
-                String.format(Locale.US, "%.2fx (RAM USED: %s)", snap.zram.compressionRatio, formatBytesCompact(snap.zram.memUsedBytes)),
+                "Сжатие данных",
+                String.format(Locale.US, "%.2fx (%s → %s)", snap.zram.compressionRatio, formatBytesCompact(snap.zram.origDataBytes), formatBytesCompact(snap.zram.comprDataBytes)),
                 BrutalistColors.StatusNominal
             )
         }
 
-        // 02 // VIRTUAL MEMORY (/proc/sys/vm) TUNER
         DeckPanel(
             title = stringResource(R.string.tuner_tag_vm),
             ledColor = BrutalistColors.StatusNominal
         ) {
-            Text(
-                text = "vm.swappiness = $swappiness (Stock: ${snap.vm.swappiness})",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                for (v in listOf(20, 40, 60, 80, 100, 140)) {
-                    DeckChip(
-                        text = "$v",
-                        selected = swappiness == v,
-                        onClick = { onSwappinessChange(v) },
-                        modifier = Modifier.weight(1f)
-                    )
+            Text(text = "Агрессивность ZRAM (swappiness: $swappiness)", style = DeckType.Label)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (v in listOf(20, 40, 60, 80, 100)) {
+                    DeckChip(text = "$v", selected = swappiness == v, onClick = { onSwappinessChange(v) }, modifier = Modifier.weight(1f))
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "vm.page-cluster = $pageCluster (${1 shl pageCluster} pages = ${(1 shl pageCluster) * 4} KB/fault)",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                for ((v, lbl) in listOf(0 to "0 (4KB ZRAM)", 1 to "1 (8KB)", 2 to "2 (16KB)", 3 to "3 (32KB)")) {
-                    DeckChip(
-                        text = lbl,
-                        selected = pageCluster == v,
-                        onClick = { onPageClusterChange(v) },
-                        modifier = Modifier.weight(1f)
-                    )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(text = "Блок распаковки ZRAM (page-cluster: $pageCluster)", style = DeckType.Label)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((v, lbl) in listOf(0 to "4 КБ", 1 to "8 КБ", 2 to "16 КБ", 3 to "32 КБ")) {
+                    DeckChip(text = lbl, selected = pageCluster == v, onClick = { onPageClusterChange(v) }, modifier = Modifier.weight(1f))
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "vm.watermark_scale_factor = $watermark (kswapd early reclaim)",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                for (v in listOf(10, 50, 90, 110, 125, 180)) {
-                    DeckChip(
-                        text = "$v",
-                        selected = watermark == v,
-                        onClick = { onWatermarkChange(v) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "vm.vfs_cache_pressure = $vfsPressure (inode/dentry cache retention)",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                for (v in listOf(50, 80, 100, 120, 160)) {
-                    DeckChip(
-                        text = "$v",
-                        selected = vfsPressure == v,
-                        onClick = { onVfsChange(v) },
-                        modifier = Modifier.weight(1f)
-                    )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(text = "Фоновая очистка памяти (watermark: $watermark)", style = DeckType.Label)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (v in listOf(10, 60, 110, 125)) {
+                    DeckChip(text = "$v", selected = watermark == v, onClick = { onWatermarkChange(v) }, modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        // 03 // BLOCK I/O QUEUE & FRAME ANIMATION TUNER
         val activeQueue = snap.ioQueues.firstOrNull { it.deviceName == ioDevice } ?: snap.ioQueues.firstOrNull()
         DeckPanel(
             title = stringResource(R.string.tuner_tag_io),
             ledColor = BrutalistColors.SignalAccent
         ) {
-            if (snap.ioQueues.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    for (q in snap.ioQueues) {
-                        DeckChip(
-                            text = "/sys/block/${q.deviceName}",
-                            selected = ioDevice == q.deviceName,
-                            onClick = { onIoDeviceChange(q.deviceName) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            Text(
-                text = "I/O Scheduler ($ioDevice): $ioSched",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = "Планировщик накопителя ($ioDevice)", style = DeckType.Label)
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val scheds = activeQueue?.availableSchedulers ?: listOf("mq-deadline", "kyber", "bfq", "none")
                 for (s in scheds) {
-                    DeckChip(
-                        text = s,
-                        selected = ioSched == s,
-                        onClick = { onIoSchedChange(s) }
-                    )
+                    DeckChip(text = s, selected = ioSched == s, onClick = { onIoSchedChange(s) })
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "read_ahead_kb: $readAheadKb KB · iostats=${if (disableIoStats) "0 (FAST)" else "1"}",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                for (ra in listOf(64, 128, 256, 512)) {
-                    DeckChip(
-                        text = "${ra}K",
-                        selected = readAheadKb == ra,
-                        onClick = { onReadAheadChange(ra) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                DeckChip(
-                    text = if (disableIoStats) "IOSTATS: OFF" else "IOSTATS: ON",
-                    selected = disableIoStats,
-                    onClick = { onDisableIoStatsChange(!disableIoStats) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Window / Animator Scale: ${animScale}x",
-                style = DeckType.DataMono,
-                color = BrutalistColors.BoneInk
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(text = "Скорость анимаций системы: ${animScale}x", style = DeckType.Label)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (sc in listOf(0.0f, 0.25f, 0.5f, 1.0f)) {
-                    DeckChip(
-                        text = "${sc}x",
-                        selected = animScale == sc,
-                        onClick = { onAnimScaleChange(sc) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    DeckChip(text = "${sc}x", selected = animScale == sc, onClick = { onAnimScaleChange(sc) }, modifier = Modifier.weight(1f))
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeckButton(
                     text = stringResource(R.string.tuner_btn_apply_custom),
                     onClick = onApplyCustom,
@@ -1126,11 +861,14 @@ private fun AdbAndShizukuPage(
     scriptPreset: TunerPreset,
     onSelectPreset: (TunerPreset) -> Unit,
     statusBanner: String?,
+    onConnectShizuku: () -> Unit,
     onRunArtCompile: () -> Unit,
     onCopyScript: (String) -> Unit,
     onExportScript: (TunerPreset, String) -> Unit
 ) {
     val context = LocalContext.current
+    var showScriptText by remember { mutableStateOf(false) }
+    val shizukuAuthorized = SystemToggleController.hasShizukuPermission()
     val generatedScript = remember(scriptPreset, snap) {
         KernelTunerEngine.buildAdbScriptForPreset(context, scriptPreset, snap)
     }
@@ -1139,62 +877,65 @@ private fun AdbAndShizukuPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 01 // NON-ROOT ADB / SHIZUKU ENGINE STATUS
         DeckPanel(
             title = stringResource(R.string.tuner_tag_adb_status),
-            ledColor = if (snap.privilege.hasWriteSecureSettings) BrutalistColors.StatusNominal else BrutalistColors.SignalAccent
+            ledColor = if (snap.privilege.hasWriteSecureSettings || shizukuAuthorized) BrutalistColors.StatusNominal else BrutalistColors.SignalAccent
         ) {
             KeyValueRow(
-                "WRITE_SECURE_SETTINGS",
-                if (snap.privilege.hasWriteSecureSettings) "ACTIVE (IN-APP DIRECT)" else "PENDING ADB GRANT",
+                "Shizuku",
+                when {
+                    shizukuAuthorized -> "Подключён"
+                    SystemToggleController.isShizukuRunning() -> "Запущен (нажмите Разрешить)"
+                    snap.privilege.isShizukuInstalled -> "Установлен (не запущен)"
+                    else -> "Не установлен"
+                },
+                if (shizukuAuthorized) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution
+            )
+            KeyValueRow(
+                "Прямое управление",
+                if (snap.privilege.hasWriteSecureSettings) "Активно" else "Ожидает выдачи",
                 if (snap.privilege.hasWriteSecureSettings) BrutalistColors.StatusNominal else BrutalistColors.StatusCaution
             )
-            KeyValueRow(
-                "SHIZUKU PACKAGE",
-                if (snap.privilege.isShizukuInstalled) "INSTALLED (moe.shizuku.privileged.api)" else "NOT INSTALLED"
-            )
-            KeyValueRow(
-                "CACHED APPS FREEZER",
-                snap.sysFlags.cachedAppsFreezer.uppercase(Locale.US),
-                if (snap.sysFlags.cachedAppsFreezer == "enabled") BrutalistColors.StatusNominal else BrutalistColors.StatusCaution
-            )
-            KeyValueRow(
-                "ANIMATION SCALES",
-                "${snap.sysFlags.windowAnimScale}x / ${snap.sysFlags.transitionAnimScale}x / ${snap.sysFlags.animatorDurationScale}x"
-            )
+            KeyValueRow("Заморозка фона", snap.sysFlags.cachedAppsFreezer)
+            KeyValueRow("Анимации", "${snap.sysFlags.windowAnimScale}x")
 
-            Spacer(modifier = Modifier.height(8.dp))
-            DeckButton(
-                text = stringResource(R.string.tuner_btn_art_compile),
-                onClick = onRunArtCompile,
-                primary = snap.privilege.hasRootSu,
-                enabled = !busyAction,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!shizukuAuthorized) {
+                    DeckButton(
+                        text = stringResource(R.string.guide_btn_shizuku_allow),
+                        primary = true,
+                        onClick = onConnectShizuku,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                DeckButton(
+                    text = stringResource(R.string.tuner_btn_art_compile),
+                    onClick = onRunArtCompile,
+                    primary = shizukuAuthorized || snap.privilege.hasRootSu,
+                    enabled = !busyAction,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
-        // 02 // 1-CLICK ADB / SHIZUKU / LADB BOOST SCRIPT GENERATOR
         DeckPanel(
             title = stringResource(R.string.tuner_tag_adb_gen),
             ledColor = BrutalistColors.SignalAccent
         ) {
             Text(
                 text = stringResource(R.string.tuner_adb_gen_desc),
-                style = DeckType.Caption,
-                color = BrutalistColors.TungstenMute
+                style = DeckType.Body
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((p, lbl) in listOf(
-                    TunerPreset.MAX_FPS_GAMING to "MAX FPS",
-                    TunerPreset.ULTRA_SMOOTH_UI to "120HZ FLUID",
-                    TunerPreset.COLD_SILICON_BATTERY to "ECO COLD"
+                    TunerPreset.MAX_FPS_GAMING to "Игры / FPS",
+                    TunerPreset.ULTRA_SMOOTH_UI to "120 Гц",
+                    TunerPreset.COLD_SILICON_BATTERY to "Батарея"
                 )) {
                     DeckChip(
                         text = lbl,
@@ -1205,11 +946,8 @@ private fun AdbAndShizukuPage(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DeckButton(
                     text = stringResource(R.string.tuner_btn_copy_adb),
                     onClick = { onCopyScript(generatedScript) },
@@ -1224,29 +962,37 @@ private fun AdbAndShizukuPage(
             }
 
             if (statusBanner != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = statusBanner,
-                    style = DeckType.DataMono,
-                    color = BrutalistColors.StatusNominal
-                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(text = statusBanner, style = DeckType.DataMono, color = BrutalistColors.StatusNominal)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
-                    .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = generatedScript,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = BrutalistColors.BoneInk
-                )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (showScriptText) stringResource(R.string.action_hide_details) else stringResource(R.string.tuner_show_script_code),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = BrutalistColors.SignalAccent,
+                modifier = Modifier.clickable { showScriptText = !showScriptText }
+            )
+
+            if (showScriptText) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BrutalistColors.ObsidianBg)
+                        .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = generatedScript,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = BrutalistColors.BoneInk
+                    )
+                }
             }
         }
     }

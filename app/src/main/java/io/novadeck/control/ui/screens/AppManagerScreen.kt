@@ -69,6 +69,7 @@ import io.novadeck.control.R
 import io.novadeck.control.core.AppRiskProfile
 import io.novadeck.control.core.DeviceOptimizerEngine
 import io.novadeck.control.core.NativeBridge
+import io.novadeck.control.core.SystemToggleController
 import io.novadeck.control.core.formatBytesCompact
 import io.novadeck.control.ui.components.DeckButton
 import io.novadeck.control.ui.components.DeckChip
@@ -207,8 +208,8 @@ fun AppManagerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DeckPanel(
                 title = stringResource(R.string.apps_tag_controls),
@@ -220,9 +221,9 @@ fun AppManagerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
-                        .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
-                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                        .background(BrutalistColors.ObsidianBg, RoundedCornerShape(12.dp))
+                        .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     if (query.isEmpty()) {
                         Text(
@@ -417,14 +418,14 @@ fun AppManagerScreen(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(BrutalistColors.CarbonSurface, RoundedCornerShape(2.dp))
+                                                .background(BrutalistColors.CarbonSurface, RoundedCornerShape(14.dp))
                                                 .border(
                                                     1.dp,
                                                     if (isSelected) BrutalistColors.SignalAccent else BrutalistColors.HairlineBorder,
-                                                    RoundedCornerShape(2.dp)
+                                                    RoundedCornerShape(14.dp)
                                                 )
                                                 .clickable { inspectedApp = app }
-                                                .padding(10.dp)
+                                                .padding(14.dp)
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -501,8 +502,18 @@ fun AppManagerScreen(
                                                         onClick = {
                                                             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                                                             try { am?.killBackgroundProcesses(app.packageName) } catch (_: Throwable) {}
-                                                            DeviceOptimizerEngine.openAppDetails(context, app.packageName)
-                                                            refreshTrigger++
+                                                            if (SystemToggleController.canFreezeOrRestrictPackages(context)) {
+                                                                scope.launch {
+                                                                    withContext(Dispatchers.IO) {
+                                                                        SystemToggleController.restrictBackgroundAndDisableOem(context, app.packageName, disablePackage = false)
+                                                                    }
+                                                                    feedbackBanner = "✓ ${app.label}"
+                                                                    refreshTrigger++
+                                                                }
+                                                            } else {
+                                                                DeviceOptimizerEngine.openAppDetails(context, app.packageName)
+                                                                refreshTrigger++
+                                                            }
                                                         },
                                                         primary = true,
                                                         modifier = Modifier.weight(1f)

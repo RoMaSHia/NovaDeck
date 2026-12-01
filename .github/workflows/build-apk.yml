@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: novadeck-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build APK & Publish Release (arm64-v8a + armeabi-v7a)
@@ -18,10 +22,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -50,7 +54,7 @@ jobs:
             "ndk;26.1.10909125"
 
       - name: Cache Gradle packages
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.gradle/caches
@@ -95,22 +99,37 @@ jobs:
           ls -lh dist/
 
       - name: Upload APK Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: NovaDeck-APKs
           path: dist/*
           retention-days: 30
 
-      - name: Publish GitHub Release
-        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.3.0' }}
-          name: NovaDeck ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.3.0' }}
-          make_latest: true
-          generate_release_notes: true
-          files: |
-            dist/NovaDeck-release.apk
-            dist/NovaDeck-release.apk.sha256
-            dist/NovaDeck-debug.apk
-            dist/NovaDeck-debug.apk.sha256
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v$(python3 -c 'import json; print(json.load(open("version.json"))["versionName"])')"
+          fi
+          echo "Publishing release $TAG..."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/NovaDeck-release.apk \
+              dist/NovaDeck-release.apk.sha256 \
+              dist/NovaDeck-debug.apk \
+              dist/NovaDeck-debug.apk.sha256 \
+              --clobber
+          else
+            gh release create "$TAG" \
+              dist/NovaDeck-release.apk \
+              dist/NovaDeck-release.apk.sha256 \
+              dist/NovaDeck-debug.apk \
+              dist/NovaDeck-debug.apk.sha256 \
+              --title "NovaDeck $TAG" \
+              --generate-notes \
+              --latest
+          fi

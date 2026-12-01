@@ -251,18 +251,21 @@ object KernelTunerEngine {
             false
         }
 
+        val shizukuAuthorized = SystemToggleController.hasShizukuPermission()
         val rootLabel = when {
             File("/data/adb/ksu").exists() -> "KernelSU (UID 0)"
             File("/data/adb/ap").exists() -> "APatch (UID 0)"
             File("/data/adb/magisk").exists() || (rootFlags and 4) != 0 -> "Magisk (UID 0)"
             hasRoot -> "Root SU (UID 0)"
+            shizukuAuthorized -> "Shizuku Binder (Active)"
+            hasSecurePerm -> "ADB SecureSettings (Active)"
             hasSuBinary -> "SU Binary (Unauthenticated)"
-            else -> "Non-Root Sandbox"
+            else -> "Standard Sandbox"
         }
 
         val tier = when {
             hasRoot -> AccessTier.ROOT_KERNEL
-            hasSecurePerm || shizukuInstalled -> AccessTier.ADB_SHIZUKU
+            hasSecurePerm || shizukuAuthorized || shizukuInstalled -> AccessTier.ADB_SHIZUKU
             else -> AccessTier.STANDARD_USER
         }
 
@@ -888,8 +891,27 @@ object KernelTunerEngine {
             okCmds += succ
             logs.add("TIER-3 // Executed $succ/${rootCmds.size} kernel sysfs/procfs & device_config directives via Root SU")
             logs.addAll(rlogs)
+        } else if (SystemToggleController.hasShizukuPermission()) {
+            val shizukuCmds = mutableListOf(
+                "settings put global window_animation_scale $animTarget",
+                "settings put global transition_animation_scale $animTarget",
+                "settings put global animator_duration_scale $animTarget",
+                "settings put global cached_apps_freezer enabled",
+                "device_config put activity_manager max_phantom_processes 2147483647",
+                "settings put global settings_enable_monitor_phantom_procs false",
+                "device_config put runtime_native_boot disable_lock_profiling true"
+            )
+            if (preset == TunerPreset.COLD_SILICON_BATTERY) {
+                shizukuCmds.add("settings put global wifi_scan_always_enabled 0")
+                shizukuCmds.add("settings put global ble_scan_always_enabled 0")
+            }
+            totalCmds += shizukuCmds.size
+            val (succ, slogs) = SystemToggleController.runShizukuCommands(shizukuCmds)
+            okCmds += succ
+            logs.add("SHIZUKU // Executed $succ/${shizukuCmds.size} system flags & Phantom Killer tweaks directly via Shizuku")
+            logs.addAll(slogs)
         } else {
-            logs.add("INFO // Root SU not active — generated ADB/Shizuku script for Tier-2/3 commands")
+            logs.add("INFO // Standard mode applied. Connect Shizuku or ADB to unlock system & kernel flags.")
         }
 
         val afterJitter = NativeBridge.safeMeasureSchedulerJitter().getOrElse(0) { 0.0 }
@@ -1283,10 +1305,10 @@ object KernelTunerEngine {
             "cmd package compile -m speed-profile -f ${context.packageName}",
             "cmd package bg-dexopt-job"
         )
-        val (succ, logs) = if (snapshot.privilege.hasRootSu) {
-            runRootCommands(cmds)
-        } else {
-            Pair(0, listOf("Use the generated ADB / Shizuku script to trigger full system ART speed-profile dexopt."))
+        val (succ, logs) = when {
+            snapshot.privilege.hasRootSu -> runRootCommands(cmds)
+            SystemToggleController.hasShizukuPermission() -> SystemToggleController.runShizukuCommands(cmds)
+            else -> Pair(0, listOf("Connect Shizuku or run ADB script to trigger ART speed-profile dexopt."))
         }
         val afterJitter = NativeBridge.safeMeasureSchedulerJitter().getOrElse(0) { 0.0 }
         return TunerExecutionReport(

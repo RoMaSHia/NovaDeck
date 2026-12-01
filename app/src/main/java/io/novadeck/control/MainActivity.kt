@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +60,6 @@ import io.novadeck.control.ui.screens.LiveMonitorScreen
 import io.novadeck.control.ui.screens.PrivacyAuditScreen
 import io.novadeck.control.ui.screens.StorageCheckerScreen
 import io.novadeck.control.ui.theme.BrutalistColors
-import io.novadeck.control.ui.theme.DeckType
 import io.novadeck.control.ui.theme.NovaDeckTheme
 import kotlinx.coroutines.launch
 
@@ -153,7 +154,7 @@ private fun NovaDeckShell(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(BrutalistColors.HairlineBorder)
+                    .background(BrutalistColors.HairlineBorder.copy(alpha = 0.65f))
             )
 
             HorizontalPager(
@@ -209,7 +210,7 @@ private fun NovaDeckShell(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(BrutalistColors.HairlineBorder)
+                    .background(BrutalistColors.HairlineBorder.copy(alpha = 0.65f))
             )
 
             BottomDeckNav(
@@ -245,95 +246,84 @@ private fun TopDeckBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(BrutalistColors.CarbonSurface)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
                     .background(BrutalistColors.SignalAccent)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(
-                    text = "NOVADECK",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    letterSpacing = 1.6.sp,
-                    color = BrutalistColors.BoneInk
-                )
-                Text(
-                    text = if (perfController.isUltraLite) {
-                        stringResource(R.string.tier_badge_lite)
-                    } else {
-                        stringResource(R.string.tier_badge_full)
-                    },
-                    style = DeckType.Caption,
-                    color = BrutalistColors.TungstenMute
-                )
-            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "NovaDeck",
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = BrutalistColors.BoneInk
+            )
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (hasUpdate) BrutalistColors.SignalAccent else BrutalistColors.ObsidianBg)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (hasUpdate) BrutalistColors.SignalAccent else BrutalistColors.SteelElevated)
                     .border(
                         1.dp,
                         if (hasUpdate) BrutalistColors.SignalAccent else BrutalistColors.HairlineBorder,
-                        RoundedCornerShape(2.dp)
+                        RoundedCornerShape(10.dp)
                     )
                     .clickable(onClick = onOpenUpdater)
-                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = "v${BuildConfig.VERSION_NAME.removeSuffix("-debug")} ↻",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
                     color = if (hasUpdate) BrutalistColors.ObsidianBg else BrutalistColors.TungstenMute
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(BrutalistColors.SteelElevated)
-                    .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
+                    .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(10.dp))
                     .clickable {
                         LocaleController.setLanguage(if (currentLang == "ru") "en" else "ru")
                     }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = if (currentLang == "ru") "RU" else "EN",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
                     color = BrutalistColors.BoneInk
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(BrutalistColors.SteelElevated)
-                    .border(1.dp, BrutalistColors.ActiveBorder, RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BrutalistColors.SignalSoft)
+                    .border(1.dp, BrutalistColors.SignalAccent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .clickable(onClick = onOpenSettings)
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = stringResource(R.string.action_settings),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
                     color = BrutalistColors.SignalAccent
                 )
             }
@@ -358,47 +348,45 @@ private fun BottomDeckNav(
         DeckRoute.BENCHMARK to stringResource(R.string.nav_bench)
     )
 
+    val activeIndex = items.indexOfFirst { it.first == activeRoute }.coerceAtLeast(0)
+    LaunchedEffect(activeIndex) {
+        val targetScroll = (activeIndex * 180 - 160).coerceAtLeast(0)
+        navScroll.animateScrollTo(targetScroll)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(BrutalistColors.CarbonSurface)
             .horizontalScroll(navScroll)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items.forEachIndexed { idx, (route, label) ->
+        items.forEach { (route, label) ->
             val selected = route == activeRoute
-            Column(
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (selected) BrutalistColors.SteelElevated else BrutalistColors.ObsidianBg)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (selected) BrutalistColors.SignalAccent.copy(alpha = 0.18f)
+                        else BrutalistColors.SteelElevated.copy(alpha = 0.5f)
+                    )
                     .border(
                         1.dp,
                         if (selected) BrutalistColors.SignalAccent else BrutalistColors.HairlineBorder,
-                        RoundedCornerShape(2.dp)
+                        RoundedCornerShape(12.dp)
                     )
                     .clickable { onSelect(route) }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "0$idx",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        color = if (selected) BrutalistColors.SignalAccent else BrutalistColors.GraphiteFaint
-                    )
-                    Text(
-                        text = label,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 11.sp,
-                        color = if (selected) BrutalistColors.BoneInk else BrutalistColors.TungstenMute
-                    )
-                }
+                Text(
+                    text = label,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = if (selected) BrutalistColors.SignalAccent else BrutalistColors.TungstenMute
+                )
             }
         }
     }

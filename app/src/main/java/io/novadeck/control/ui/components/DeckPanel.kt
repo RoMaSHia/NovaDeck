@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +32,18 @@ import androidx.compose.ui.unit.sp
 import io.novadeck.control.ui.theme.BrutalistColors
 import io.novadeck.control.ui.theme.DeckType
 
-private val DeckCorner = RoundedCornerShape(2.dp)
+private val CardShape = RoundedCornerShape(16.dp)
+private val ButtonShape = RoundedCornerShape(12.dp)
+private val ChipShape = RoundedCornerShape(10.dp)
+
+private fun cleanSectionTitle(raw: String): String {
+    val cleaned = if (raw.contains("//")) {
+        raw.substringAfter("//").trim()
+    } else {
+        raw.trim()
+    }
+    return cleaned
+}
 
 @Composable
 fun DeckPanel(
@@ -41,22 +53,21 @@ fun DeckPanel(
     headerAction: (@Composable RowScope.() -> Unit)? = null,
     borderColor: Color = BrutalistColors.HairlineBorder,
     backgroundColor: Color = BrutalistColors.CarbonSurface,
-    contentPadding: PaddingValues = PaddingValues(12.dp),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(DeckCorner)
+            .clip(CardShape)
             .background(backgroundColor)
-            .border(1.dp, borderColor, DeckCorner)
+            .border(1.dp, borderColor, CardShape)
     ) {
         if (title != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(BrutalistColors.SteelElevated)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -67,13 +78,14 @@ fun DeckPanel(
                     if (ledColor != null) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
                                 .background(ledColor)
                         )
-                        Spacer(modifier = Modifier.width(7.dp))
+                        Spacer(modifier = Modifier.width(9.dp))
                     }
                     Text(
-                        text = title,
+                        text = cleanSectionTitle(title),
                         style = DeckType.IndexTag,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -89,8 +101,9 @@ fun DeckPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .height(1.dp)
-                    .background(BrutalistColors.HairlineBorder)
+                    .background(BrutalistColors.HairlineBorder.copy(alpha = 0.65f))
             )
         }
         Column(
@@ -113,37 +126,37 @@ fun DeckButton(
 ) {
     val bg = when {
         !enabled -> BrutalistColors.SteelElevated.copy(alpha = 0.45f)
-        danger -> BrutalistColors.StatusFault
+        danger -> BrutalistColors.StatusFault.copy(alpha = 0.16f)
         primary -> BrutalistColors.SignalAccent
         else -> BrutalistColors.SteelElevated
     }
     val fg = when {
         !enabled -> BrutalistColors.GraphiteFaint
-        primary || danger -> BrutalistColors.ObsidianBg
+        danger -> BrutalistColors.StatusFault
+        primary -> BrutalistColors.ObsidianBg
         else -> BrutalistColors.BoneInk
     }
     val border = when {
         !enabled -> BrutalistColors.HairlineBorder
         primary -> BrutalistColors.SignalAccent
-        danger -> BrutalistColors.StatusFault
+        danger -> BrutalistColors.StatusFault.copy(alpha = 0.55f)
         else -> BrutalistColors.ActiveBorder
     }
 
     Box(
         modifier = modifier
-            .clip(DeckCorner)
+            .clip(ButtonShape)
             .background(bg)
-            .border(1.dp, border, DeckCorner)
+            .border(1.dp, border, ButtonShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.5.sp,
-            letterSpacing = 0.8.sp,
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
             color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -159,25 +172,24 @@ fun DeckChip(
     modifier: Modifier = Modifier,
     accent: Color = BrutalistColors.SignalAccent
 ) {
-    val bg = if (selected) accent else BrutalistColors.CarbonSurface
-    val fg = if (selected) BrutalistColors.ObsidianBg else BrutalistColors.TungstenMute
-    val border = if (selected) accent else BrutalistColors.HairlineBorder
+    val bg = if (selected) accent.copy(alpha = 0.18f) else BrutalistColors.SteelElevated.copy(alpha = 0.65f)
+    val fg = if (selected) accent else BrutalistColors.TungstenMute
+    val border = if (selected) accent.copy(alpha = 0.75f) else BrutalistColors.HairlineBorder
 
     Box(
         modifier = modifier
-            .clip(DeckCorner)
+            .clip(ChipShape)
             .background(bg)
-            .border(1.dp, border, DeckCorner)
+            .border(1.dp, border, ChipShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 10.5.sp,
-            letterSpacing = 0.6.sp,
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = 12.5.sp,
             color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -194,17 +206,17 @@ fun KeyValueRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp),
+            .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            style = DeckType.Caption,
+            style = DeckType.Body,
             color = BrutalistColors.TungstenMute,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.45f)
+            modifier = Modifier.weight(0.46f).padding(end = 8.dp)
         )
         Text(
             text = value,

@@ -28,66 +28,67 @@ private val NovaDeckDarkScheme = darkColorScheme(
     onError = BrutalistColors.BoneInk
 )
 
-private val BrutalistShapes = Shapes(
-    extraSmall = RoundedCornerShape(2.dp),
-    small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(2.dp),
-    large = RoundedCornerShape(4.dp),
-    extraLarge = RoundedCornerShape(4.dp)
+private val ModernDarkShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 object DeckType {
     val DisplayMono = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        letterSpacing = (-0.5).sp,
+        fontSize = 26.sp,
+        letterSpacing = (-0.4).sp,
         color = BrutalistColors.BoneInk
     )
     val MetricMono = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
+        fontSize = 19.sp,
         letterSpacing = (-0.2).sp,
         color = BrutalistColors.BoneInk
     )
     val DataMono = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
         color = BrutalistColors.BoneInk
     )
     val IndexTag = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        letterSpacing = 1.1.sp,
-        color = BrutalistColors.TungstenMute
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        letterSpacing = 0.15.sp,
+        color = BrutalistColors.BoneInk
     )
     val Label = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        letterSpacing = 0.5.sp,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
         color = BrutalistColors.BoneInk
     )
     val Body = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
         color = BrutalistColors.TungstenMute
     )
     val Caption = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 10.5.sp,
-        letterSpacing = 0.4.sp,
-        color = BrutalistColors.GraphiteFaint
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        color = BrutalistColors.TungstenMute
     )
 }
 
-private val BrutalistTypography = Typography(
+private val ModernTypography = Typography(
     titleLarge = DeckType.DisplayMono,
     titleMedium = DeckType.MetricMono,
     titleSmall = DeckType.IndexTag,
@@ -101,8 +102,8 @@ private val BrutalistTypography = Typography(
 fun NovaDeckTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = NovaDeckDarkScheme,
-        shapes = BrutalistShapes,
-        typography = BrutalistTypography,
+        shapes = ModernDarkShapes,
+        typography = ModernTypography,
         content = content
     )
 }

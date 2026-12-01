@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -35,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,10 +46,11 @@ import io.novadeck.control.R
 import io.novadeck.control.core.DeviceOptimizerEngine
 import io.novadeck.control.core.FindingSeverity
 import io.novadeck.control.core.FullDeviceDiagnosis
-import io.novadeck.control.core.NativeBridge
 import io.novadeck.control.core.OptimizerAction
 import io.novadeck.control.core.PerformanceTierController
+import io.novadeck.control.core.SystemToggleController
 import io.novadeck.control.core.TelemetryEngine
+import io.novadeck.control.core.TelemetrySwitchTarget
 import io.novadeck.control.core.formatBytesCompact
 import io.novadeck.control.core.formatSpeedCompact
 import io.novadeck.control.ui.components.BrutalistArcGauge
@@ -56,6 +59,7 @@ import io.novadeck.control.ui.components.DeckChip
 import io.novadeck.control.ui.components.DeckPanel
 import io.novadeck.control.ui.components.KeyValueRow
 import io.novadeck.control.ui.components.SegmentedBarMeter
+import io.novadeck.control.ui.components.TelemetryGuideSheet
 import io.novadeck.control.ui.components.ZeroAllocLineChart
 import io.novadeck.control.ui.navigation.DeckRoute
 import io.novadeck.control.ui.theme.BrutalistColors
@@ -78,9 +82,12 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val tick = telemetry.tickVersion.longValue
     val scroll = rememberScrollState()
-    var inspectTarget by remember { mutableStateOf<ComponentInspect?>(null) }
 
-    // Smart Device Optimizer state
+    var inspectTarget by remember { mutableStateOf<ComponentInspect?>(null) }
+    var guideTarget by remember { mutableStateOf<TelemetrySwitchTarget?>(null) }
+    var showAllSpecs by remember { mutableStateOf(false) }
+    var showAllFindings by remember { mutableStateOf(false) }
+
     var analyzing by remember { mutableStateOf(false) }
     var optimizing by remember { mutableStateOf(false) }
     var diagnosis by remember { mutableStateOf<FullDeviceDiagnosis?>(null) }
@@ -133,7 +140,6 @@ fun HomeScreen(
     val hasVulkan = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION)
     }
-    val rootFlags = remember { NativeBridge.safeCheckRootIndicators() }
 
     val health = telemetry.healthIndex
     val healthColor = when {
@@ -152,46 +158,60 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scroll)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 01 // HARDWARE IDENTITY
+            // 1. Hero Device Card (clean & compact with optional details)
             DeckPanel(
                 title = stringResource(R.string.home_tag_identity),
                 ledColor = healthColor,
                 headerAction = {
                     Box(
                         modifier = Modifier
-                            .background(healthColor.copy(alpha = 0.16f), RoundedCornerShape(2.dp))
-                            .border(1.dp, healthColor, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(healthColor.copy(alpha = 0.15f))
+                            .border(1.dp, healthColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "$health% · $healthStatusText",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = healthColor
                         )
                     }
                 }
             ) {
-                KeyValueRow(stringResource(R.string.home_model), telemetry.deviceModel)
-                KeyValueRow(stringResource(R.string.home_soc), telemetry.socBoard)
-                KeyValueRow(
-                    stringResource(R.string.home_arch),
-                    "${telemetry.abiString} (${telemetry.coreCount}C)"
+                Text(
+                    text = telemetry.deviceModel,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrutalistColors.BoneInk
                 )
-                KeyValueRow(stringResource(R.string.home_android), telemetry.androidVersionLabel)
-                KeyValueRow(stringResource(R.string.home_kernel), telemetry.kernelVersion)
-                KeyValueRow(
-                    stringResource(R.string.home_uptime),
-                    formatUptime(telemetry.uptimeMillis),
-                    valueColor = BrutalistColors.SignalAccent
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${telemetry.socBoard} · Android ${telemetry.androidVersionLabel} · ${formatUptime(telemetry.uptimeMillis)}",
+                    style = DeckType.Body
+                )
+
+                if (showAllSpecs) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow(stringResource(R.string.home_arch), "${telemetry.abiString} (${telemetry.coreCount}C)")
+                    KeyValueRow(stringResource(R.string.home_kernel), telemetry.kernelVersion)
+                    KeyValueRow(stringResource(R.string.home_ram_cap), formatBytesCompact(telemetry.memTotalBytes))
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = if (showAllSpecs) stringResource(R.string.action_hide_details) else stringResource(R.string.action_show_details),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BrutalistColors.SignalAccent,
+                    modifier = Modifier.clickable { showAllSpecs = !showAllSpecs }
                 )
             }
 
-            // 02 // SMART DEVICE OPTIMIZER & ADVISOR
+            // 2. Smart Optimizer & Advisor (clean, scannable, zero text walls)
             val diag = diagnosis
             val optColor = when {
                 diag == null -> BrutalistColors.TitaniumTrace
@@ -206,9 +226,8 @@ fun HomeScreen(
                     if (diag != null) {
                         Text(
                             text = "${diag.optimizationScore}%",
-                            fontFamily = FontFamily.Monospace,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
                             color = optColor
                         )
                     }
@@ -216,25 +235,25 @@ fun HomeScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DeckButton(
-                        text = if (analyzing) stringResource(R.string.stor_btn_scanning) else stringResource(R.string.opt_btn_analyze),
-                        onClick = { runAnalysis() },
-                        enabled = !analyzing && !optimizing,
-                        modifier = Modifier.weight(1f)
-                    )
                     DeckButton(
                         text = if (optimizing) stringResource(R.string.stor_btn_scanning) else stringResource(R.string.opt_btn_optimize_all),
                         onClick = { runOptimizeAll() },
                         primary = true,
                         enabled = !analyzing && !optimizing,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.35f)
+                    )
+                    DeckButton(
+                        text = if (analyzing) stringResource(R.string.stor_btn_scanning) else stringResource(R.string.opt_btn_analyze),
+                        onClick = { runAnalysis() },
+                        enabled = !analyzing && !optimizing,
+                        modifier = Modifier.weight(0.85f)
                     )
                 }
 
                 if (optBanner != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = optBanner ?: "",
                         style = DeckType.DataMono,
@@ -243,10 +262,10 @@ fun HomeScreen(
                 }
 
                 if (diag != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MiniStatTag(
                             label = stringResource(R.string.apps_filter_autorun),
@@ -262,77 +281,110 @@ fun HomeScreen(
                         )
                         MiniStatTag(
                             label = stringResource(R.string.priv_tab_telemetry),
-                            value = "${diag.telemetryFlagsActive} · ${diag.adTrackerCount} AD",
+                            value = "${diag.telemetryFlagsActive}",
                             onClick = { onNavigate(DeckRoute.PRIVACY, 2) },
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (finding in diag.findings) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val visibleFindings = if (showAllFindings) diag.findings else diag.findings.take(3)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (finding in visibleFindings) {
                             val sevColor = when (finding.severity) {
                                 FindingSeverity.CRITICAL -> BrutalistColors.StatusFault
                                 FindingSeverity.WARN -> BrutalistColors.StatusCaution
                                 FindingSeverity.OPTIMAL -> BrutalistColors.StatusNominal
                             }
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
-                                    .border(1.dp, sevColor.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                                    .padding(9.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(BrutalistColors.ObsidianBg)
+                                    .border(1.dp, sevColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = finding.title,
-                                        style = DeckType.DataMono,
-                                        color = sevColor,
-                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
-                                    )
-                                    if (finding.action != OptimizerAction.NONE) {
-                                        DeckChip(
-                                            text = finding.actionLabel,
-                                            selected = finding.severity == FindingSeverity.CRITICAL,
-                                            accent = sevColor,
-                                            onClick = {
-                                                when (finding.action) {
-                                                    OptimizerAction.CLEAN_RAM_CACHE -> runOptimizeAll()
-                                                    OptimizerAction.OPEN_STORAGE_OPT -> onNavigate(DeckRoute.STORAGE, 3)
-                                                    OptimizerAction.OPEN_AUTORUN -> onNavigate(DeckRoute.APPS, 2)
-                                                    OptimizerAction.OPEN_BLOAT -> onNavigate(DeckRoute.APPS, 3)
-                                                    OptimizerAction.OPEN_TELEMETRY_AUDIT -> onNavigate(DeckRoute.PRIVACY, 2)
-                                                    OptimizerAction.OPEN_LOCATION_SCAN_SETTINGS -> DeviceOptimizerEngine.openLocationScanningSettings(context)
-                                                    OptimizerAction.OPEN_BATTERY_MONITOR -> onNavigate(DeckRoute.MONITOR, 4)
-                                                    OptimizerAction.OPEN_KERNEL_TUNER -> onNavigate(DeckRoute.TUNER, 0)
-                                                    OptimizerAction.NONE -> Unit
-                                                }
-                                            }
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(sevColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = finding.title,
+                                            style = DeckType.Label,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = finding.whatIsWrong,
+                                        style = DeckType.Caption,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    text = "${stringResource(R.string.opt_lbl_wrong)} ${finding.whatIsWrong}",
-                                    style = DeckType.Caption,
-                                    color = BrutalistColors.BoneInk
-                                )
-                                Text(
-                                    text = "${stringResource(R.string.opt_lbl_do)} ${finding.whatToDo}",
-                                    style = DeckType.Caption,
-                                    color = BrutalistColors.TungstenMute
-                                )
+                                if (finding.action != OptimizerAction.NONE) {
+                                    DeckChip(
+                                        text = finding.actionLabel,
+                                        selected = true,
+                                        accent = sevColor,
+                                        onClick = {
+                                            when (finding.action) {
+                                                OptimizerAction.CLEAN_RAM_CACHE -> runOptimizeAll()
+                                                OptimizerAction.OPEN_STORAGE_OPT -> onNavigate(DeckRoute.STORAGE, 3)
+                                                OptimizerAction.OPEN_AUTORUN -> onNavigate(DeckRoute.APPS, 2)
+                                                OptimizerAction.OPEN_BLOAT -> onNavigate(DeckRoute.APPS, 3)
+                                                OptimizerAction.OPEN_TELEMETRY_AUDIT -> onNavigate(DeckRoute.PRIVACY, 2)
+                                                OptimizerAction.OPEN_LOCATION_SCAN_SETTINGS -> {
+                                                    if (SystemToggleController.canAutoToggleSwitches(context)) {
+                                                        scope.launch {
+                                                            withContext(Dispatchers.IO) {
+                                                                SystemToggleController.setTelemetryToggle(context, TelemetrySwitchTarget.WIFI_SCAN, false)
+                                                                SystemToggleController.setTelemetryToggle(context, TelemetrySwitchTarget.BLE_SCAN, false)
+                                                            }
+                                                            optBanner = context.getString(R.string.priv_auto_switched_off)
+                                                            runAnalysis()
+                                                        }
+                                                    } else {
+                                                        guideTarget = TelemetrySwitchTarget.WIFI_SCAN
+                                                    }
+                                                }
+                                                OptimizerAction.OPEN_BATTERY_MONITOR -> onNavigate(DeckRoute.MONITOR, 4)
+                                                OptimizerAction.OPEN_KERNEL_TUNER -> onNavigate(DeckRoute.TUNER, 0)
+                                                OptimizerAction.NONE -> Unit
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
+                    }
+
+                    if (diag.findings.size > 3) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (showAllFindings) {
+                                stringResource(R.string.action_hide_details)
+                            } else {
+                                stringResource(R.string.opt_show_more, diag.findings.size - 3)
+                            },
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrutalistColors.SignalAccent,
+                            modifier = Modifier.clickable { showAllFindings = !showAllFindings }
+                        )
                     }
                 }
             }
 
-            // 03 // LIVE VITALS MATRIX
+            // 3. Live Vitals
             DeckPanel(
                 title = stringResource(R.string.home_tag_telemetry),
                 ledColor = BrutalistColors.SignalAccent
@@ -357,11 +409,11 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MiniVitalTile(
                         label = stringResource(R.string.home_battery),
@@ -375,7 +427,7 @@ fun HomeScreen(
                     MiniVitalTile(
                         label = stringResource(R.string.home_storage),
                         primary = "${telemetry.storageUsedPct.toInt()}%",
-                        secondary = "${formatBytesCompact(telemetry.storageFreeBytes)} free",
+                        secondary = "${formatBytesCompact(telemetry.storageFreeBytes)} свободно",
                         fraction = telemetry.storageUsedPct / 100f,
                         accent = if (telemetry.storageUsedPct > 90f) BrutalistColors.StatusCaution else BrutalistColors.TitaniumTrace,
                         onClick = { onNavigate(DeckRoute.STORAGE, 0) },
@@ -383,16 +435,16 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MiniVitalTile(
                         label = stringResource(R.string.home_display_hz),
-                        primary = "${telemetry.displayRefreshHz.toInt()} Hz",
-                        secondary = "${telemetry.displayResolution} · GLES $glEsVersion",
+                        primary = "${telemetry.displayRefreshHz.toInt()} Гц",
+                        secondary = telemetry.displayResolution,
                         fraction = (telemetry.displayRefreshHz / 120f).coerceIn(0.25f, 1f),
                         accent = BrutalistColors.TitaniumTrace,
                         onClick = { onNavigate(DeckRoute.MONITOR, 1) },
@@ -409,79 +461,54 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 ZeroAllocLineChart(
                     primaryBuffer = telemetry.cpuHistory,
                     secondaryBuffer = telemetry.ramHistory,
                     tickVersion = tick,
                     fixedMax = 100f,
-                    height = 72.dp,
+                    height = 76.dp,
                     isUltraLite = perfController.isUltraLite
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "■ CPU ${telemetry.totalCpuPct.toInt()}% (${String.format("%.1f°C", telemetry.cpuTempC)})",
-                        style = DeckType.Caption,
-                        color = BrutalistColors.SignalAccent
-                    )
-                    Text(
-                        text = "■ RAM ${formatBytesCompact(telemetry.memUsedBytes)} / ${formatBytesCompact(telemetry.memTotalBytes)}",
-                        style = DeckType.Caption,
-                        color = BrutalistColors.TitaniumTrace
-                    )
-                }
             }
 
-            // 04 // HARDWARE COMPONENTS
+            // 4. Unified Quick Access Grid (clean 2x2 cards instead of redundant lists)
             DeckPanel(
                 title = stringResource(R.string.home_tag_components),
                 ledColor = BrutalistColors.TitaniumTrace
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ComponentTile("CPU", "${telemetry.coreCount} CORES · ${telemetry.coreMaxMhz.maxOrNull() ?: 0} MHz", { inspectTarget = ComponentInspect.CPU }, Modifier.weight(1f))
-                        ComponentTile("GPU / DISP", "${telemetry.displayRefreshHz.toInt()}Hz · ${if (hasVulkan) "VK+GLES" else "GLES $glEsVersion"}", { inspectTarget = ComponentInspect.DISPLAY_GPU }, Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ComponentTile(
+                            tag = stringResource(R.string.home_rev_tuner),
+                            summary = stringResource(R.string.home_mod_tuner_desc),
+                            onClick = { onNavigate(DeckRoute.TUNER, 0) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ComponentTile(
+                            tag = stringResource(R.string.nav_hardware),
+                            summary = "$sensorCount датчиков · экран · звук",
+                            onClick = { onNavigate(DeckRoute.HARDWARE, 0) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ComponentTile("MEMORY", "${formatBytesCompact(telemetry.memTotalBytes)} · ZRAM ${formatBytesCompact(telemetry.memSwapTotalBytes)}", { inspectTarget = ComponentInspect.MEMORY }, Modifier.weight(1f))
-                        ComponentTile("STORAGE", "${formatBytesCompact(telemetry.storageFreeBytes)} / ${formatBytesCompact(telemetry.storageTotalBytes)}", { inspectTarget = ComponentInspect.STORAGE }, Modifier.weight(1f))
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ComponentTile("BATTERY", "${telemetry.batteryPct}% · ${telemetry.batteryTech} · ${telemetry.batteryVoltageMv}mV", { inspectTarget = ComponentInspect.BATTERY }, Modifier.weight(1f))
-                        ComponentTile("BUS / RADIO", "${telemetry.netTransport} · $sensorCount SENSORS", { inspectTarget = ComponentInspect.RADIO_SENSORS }, Modifier.weight(1f))
-                    }
-                }
-            }
-
-            // 05 // TO REVIEW
-            DeckPanel(
-                title = stringResource(R.string.home_tag_review),
-                ledColor = if (rootFlags != 0 || telemetry.storageUsedPct > 85f) BrutalistColors.StatusCaution else BrutalistColors.StatusNominal
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ReviewRow(stringResource(R.string.home_rev_tuner), stringResource(R.string.home_mod_tuner_desc), stringResource(R.string.nav_tuner), true) {
-                        onNavigate(DeckRoute.TUNER, 0)
-                    }
-                    ReviewRow(stringResource(R.string.home_rev_storage), "${telemetry.storageUsedPct.toInt()}% used", stringResource(R.string.nav_storage), telemetry.storageUsedPct > 85f) {
-                        onNavigate(DeckRoute.STORAGE, 0)
-                    }
-                    ReviewRow(stringResource(R.string.home_rev_security), if (rootFlags == 0) stringResource(R.string.priv_val_clean) else stringResource(R.string.priv_val_detected), stringResource(R.string.nav_privacy), rootFlags != 0) {
-                        onNavigate(DeckRoute.PRIVACY, 0)
-                    }
-                    ReviewRow(stringResource(R.string.home_rev_apps), stringResource(R.string.home_mod_apps_desc), stringResource(R.string.nav_apps), false) {
-                        onNavigate(DeckRoute.APPS, 0)
-                    }
-                    ReviewRow(stringResource(R.string.home_rev_bench), stringResource(R.string.home_mod_bench_desc), stringResource(R.string.nav_bench), false) {
-                        onNavigate(DeckRoute.BENCHMARK, 0)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ComponentTile(
+                            tag = "CPU · ${telemetry.coreCount} ядер",
+                            summary = "${telemetry.coreMaxMhz.maxOrNull() ?: 0} МГц · ${String.format("%.1f°C", telemetry.cpuTempC)}",
+                            onClick = { inspectTarget = ComponentInspect.CPU },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ComponentTile(
+                            tag = stringResource(R.string.nav_bench),
+                            summary = stringResource(R.string.home_mod_bench_desc),
+                            onClick = { onNavigate(DeckRoute.BENCHMARK, 0) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
 
         val target = inspectTarget
@@ -498,6 +525,20 @@ fun HomeScreen(
                 onOpenSensors = { inspectTarget = null; onNavigate(DeckRoute.HARDWARE, 0) }
             )
         }
+
+        val activeGuide = guideTarget
+        if (activeGuide != null) {
+            TelemetryGuideSheet(
+                target = activeGuide,
+                onAutoUnlockedAndApplied = {
+                    SystemToggleController.setTelemetryToggle(context, TelemetrySwitchTarget.BLE_SCAN, false)
+                    guideTarget = null
+                    optBanner = context.getString(R.string.priv_auto_switched_off)
+                    runAnalysis()
+                },
+                onDismiss = { guideTarget = null }
+            )
+        }
     }
 }
 
@@ -510,15 +551,16 @@ private fun MiniStatTag(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(BrutalistColors.SteelElevated)
-            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
+            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(6.dp),
+            .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = label, style = DeckType.Caption, color = BrutalistColors.TungstenMute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(text = value, style = DeckType.DataMono, color = BrutalistColors.SignalAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrutalistColors.SignalAccent, maxLines = 1)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = label, style = DeckType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -537,7 +579,7 @@ private fun ComponentInspectorSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BrutalistColors.ObsidianBg.copy(alpha = 0.88f))
+            .background(BrutalistColors.ObsidianBg.copy(alpha = 0.86f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -547,7 +589,7 @@ private fun ComponentInspectorSheet(
         contentAlignment = Alignment.Center
     ) {
         DeckPanel(
-            title = "HW // ${target.name}",
+            title = target.name,
             ledColor = BrutalistColors.SignalAccent,
             borderColor = BrutalistColors.ActiveBorder,
             modifier = Modifier
@@ -563,61 +605,52 @@ private fun ComponentInspectorSheet(
         ) {
             when (target) {
                 ComponentInspect.CPU -> {
-                    KeyValueRow("SOC / HARDWARE", telemetry.socBoard)
+                    KeyValueRow("SoC", telemetry.socBoard)
                     KeyValueRow("ABI", telemetry.abiString)
-                    KeyValueRow("CORES", "${telemetry.coreCount}")
-                    KeyValueRow("MAX CLOCK", "${telemetry.coreMaxMhz.maxOrNull() ?: 0} MHz")
-                    KeyValueRow("LOAD AVG", String.format("%.2f / %.2f / %.2f", telemetry.load1m, telemetry.load5m, telemetry.load15m))
-                    KeyValueRow("CPU TEMP", String.format("%.1f °C", telemetry.cpuTempC))
-                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow("Cores", "${telemetry.coreCount}")
+                    KeyValueRow("Max Clock", "${telemetry.coreMaxMhz.maxOrNull() ?: 0} MHz")
+                    KeyValueRow("Load Avg", String.format("%.2f / %.2f / %.2f", telemetry.load1m, telemetry.load5m, telemetry.load15m))
+                    KeyValueRow("Temp", String.format("%.1f °C", telemetry.cpuTempC))
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(stringResource(R.string.nav_monitor), onClick = { onOpenMonitor(0) }, primary = true, modifier = Modifier.fillMaxWidth())
                 }
                 ComponentInspect.DISPLAY_GPU -> {
-                    KeyValueRow("RESOLUTION", telemetry.displayResolution)
-                    KeyValueRow("DENSITY", "${telemetry.displayDpi} DPI")
-                    KeyValueRow("ACTIVE REFRESH", "${telemetry.displayRefreshHz.toInt()} Hz")
-                    KeyValueRow("SUPPORTED MODES", telemetry.displaySupportedModes)
-                    KeyValueRow("OPENGL ES", glEsVersion)
-                    KeyValueRow("VULKAN HW", if (hasVulkan) "SUPPORTED" else "NO")
-                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow("Resolution", telemetry.displayResolution)
+                    KeyValueRow("Density", "${telemetry.displayDpi} DPI")
+                    KeyValueRow("Refresh Rate", "${telemetry.displayRefreshHz.toInt()} Hz")
+                    KeyValueRow("OpenGL ES", glEsVersion)
+                    KeyValueRow("Vulkan", if (hasVulkan) "Yes" else "No")
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(stringResource(R.string.nav_monitor), onClick = { onOpenMonitor(1) }, primary = true, modifier = Modifier.fillMaxWidth())
                 }
                 ComponentInspect.MEMORY -> {
-                    KeyValueRow("PHYSICAL TOTAL", formatBytesCompact(telemetry.memTotalBytes))
-                    KeyValueRow("USED", formatBytesCompact(telemetry.memUsedBytes))
-                    KeyValueRow("AVAILABLE", formatBytesCompact(telemetry.memAvailBytes))
-                    KeyValueRow("CACHED / BUFFERS", formatBytesCompact(telemetry.memCachedBytes))
-                    KeyValueRow("ZRAM / SWAP", "${formatBytesCompact(telemetry.memSwapUsedBytes)} / ${formatBytesCompact(telemetry.memSwapTotalBytes)}")
-                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow("Total RAM", formatBytesCompact(telemetry.memTotalBytes))
+                    KeyValueRow("Used", formatBytesCompact(telemetry.memUsedBytes))
+                    KeyValueRow("Available", formatBytesCompact(telemetry.memAvailBytes))
+                    KeyValueRow("ZRAM / Swap", "${formatBytesCompact(telemetry.memSwapUsedBytes)} / ${formatBytesCompact(telemetry.memSwapTotalBytes)}")
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(stringResource(R.string.nav_monitor), onClick = { onOpenMonitor(2) }, primary = true, modifier = Modifier.fillMaxWidth())
                 }
                 ComponentInspect.STORAGE -> {
-                    KeyValueRow("PARTITION", "/data")
-                    KeyValueRow("CAPACITY", formatBytesCompact(telemetry.storageTotalBytes))
-                    KeyValueRow("FREE", formatBytesCompact(telemetry.storageFreeBytes))
-                    KeyValueRow("OCCUPANCY", "${telemetry.storageUsedPct.toInt()}%")
-                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow("Capacity", formatBytesCompact(telemetry.storageTotalBytes))
+                    KeyValueRow("Free", formatBytesCompact(telemetry.storageFreeBytes))
+                    KeyValueRow("Used", "${telemetry.storageUsedPct.toInt()}%")
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(stringResource(R.string.nav_storage), onClick = onOpenStorage, primary = true, modifier = Modifier.fillMaxWidth())
                 }
                 ComponentInspect.BATTERY -> {
-                    KeyValueRow("LEVEL", "${telemetry.batteryPct}%")
-                    KeyValueRow("CURRENT", "${telemetry.batteryCurrentMa} mA")
-                    KeyValueRow("VOLTAGE", "${telemetry.batteryVoltageMv} mV")
-                    KeyValueRow("CHARGE COUNTER", if (telemetry.batteryChargeMah > 0) "${telemetry.batteryChargeMah} mAh" else "N/A")
-                    KeyValueRow("TEMPERATURE", String.format("%.1f °C", telemetry.batteryTempC))
-                    KeyValueRow("CHEMISTRY", telemetry.batteryTech)
-                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow("Level", "${telemetry.batteryPct}%")
+                    KeyValueRow("Current", "${telemetry.batteryCurrentMa} mA")
+                    KeyValueRow("Voltage", "${telemetry.batteryVoltageMv} mV")
+                    KeyValueRow("Temp", String.format("%.1f °C", telemetry.batteryTempC))
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(stringResource(R.string.nav_monitor), onClick = { onOpenMonitor(4) }, primary = true, modifier = Modifier.fillMaxWidth())
                 }
                 ComponentInspect.RADIO_SENSORS -> {
-                    KeyValueRow("TRANSPORT", telemetry.netTransport)
-                    KeyValueRow("LOCAL IP", telemetry.netLocalIp)
-                    if (telemetry.netTransport == "WI-FI") {
-                        KeyValueRow("WI-FI RSSI", "${telemetry.wifiRssiDbm} dBm")
-                        KeyValueRow("LINK SPEED", "${telemetry.wifiLinkSpeedMbps} Mbps (${telemetry.wifiFreqMhz} MHz)")
-                    }
-                    KeyValueRow("HARDWARE SENSORS", "$sensorCount")
-                    Spacer(modifier = Modifier.height(10.dp))
+                    KeyValueRow("Network", telemetry.netTransport)
+                    KeyValueRow("IP", telemetry.netLocalIp)
+                    KeyValueRow("Sensors", "$sensorCount")
+                    Spacer(modifier = Modifier.height(12.dp))
                     DeckButton(stringResource(R.string.nav_hardware), onClick = onOpenSensors, primary = true, modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -637,18 +670,19 @@ private fun MiniVitalTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(BrutalistColors.ObsidianBg)
-            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
+            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(9.dp)
+            .padding(14.dp)
     ) {
-        Text(text = label, style = DeckType.Caption, color = BrutalistColors.TungstenMute)
-        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = label, style = DeckType.Caption)
+        Spacer(modifier = Modifier.height(4.dp))
         Text(text = primary, style = DeckType.MetricMono, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(modifier = Modifier.height(2.dp))
         Text(text = secondary, style = DeckType.Caption, color = BrutalistColors.BoneInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(modifier = Modifier.height(5.dp))
-        SegmentedBarMeter(fraction = fraction, segments = 12, height = 4.dp, activeColor = accent)
+        Spacer(modifier = Modifier.height(8.dp))
+        SegmentedBarMeter(fraction = fraction, height = 6.dp, activeColor = accent)
     }
 }
 
@@ -661,11 +695,11 @@ private fun ComponentTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
-            .background(BrutalistColors.SteelElevated)
-            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(BrutalistColors.SteelElevated.copy(alpha = 0.7f))
+            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(9.dp)
+            .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -674,46 +708,15 @@ private fun ComponentTile(
         ) {
             Text(
                 text = tag,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = BrutalistColors.SignalAccent
-            )
-            Text(text = "↗", style = DeckType.Caption, color = BrutalistColors.TungstenMute)
-        }
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(text = summary, style = DeckType.Caption, color = BrutalistColors.BoneInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun ReviewRow(
-    label: String,
-    status: String,
-    actionText: String,
-    warn: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(BrutalistColors.ObsidianBg, RoundedCornerShape(2.dp))
-            .border(1.dp, BrutalistColors.HairlineBorder, RoundedCornerShape(2.dp))
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(text = label, style = DeckType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                text = status,
-                style = DeckType.Caption,
-                color = if (warn) BrutalistColors.StatusCaution else BrutalistColors.TungstenMute,
+                style = DeckType.Label,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Text(text = "→", fontSize = 14.sp, color = BrutalistColors.SignalAccent)
         }
-        DeckChip(text = actionText, selected = warn, onClick = onClick)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = summary, style = DeckType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -721,6 +724,5 @@ private fun formatUptime(ms: Long): String {
     val totalSec = ms / 1000L
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L
-    val s = totalSec % 60L
-    return String.format("%02d:%02d:%02d", h, m, s)
+    return "${h}h ${m}m"
 }

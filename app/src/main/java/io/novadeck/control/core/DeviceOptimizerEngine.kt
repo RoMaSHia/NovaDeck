@@ -279,7 +279,8 @@ object DeviceOptimizerEngine {
         val wifiAlways = getSettingInt(cr, "wifi_scan_always_enabled") == 1
         val bleAlways = getSettingInt(cr, "ble_scan_always_enabled") == 1
         val diagUpload = getSettingInt(cr, "send_action_app_error") == 1 ||
-            getSecureInt(cr, "send_action_app_error") == 1
+            getSecureInt(cr, "send_action_app_error") == 1 ||
+            getSettingInt(cr, "multi_cb") == 1
         val adbOn = getSettingInt(cr, Settings.Global.ADB_ENABLED) == 1
         val wirelessAdbOn = getSettingInt(cr, "adb_wifi_enabled") == 1
 
@@ -492,7 +493,7 @@ object DeviceOptimizerEngine {
                 DiagnosticFinding(
                     id = "kernel_tuner_bottlenecks",
                     severity = topBneck.severity,
-                    title = context.getString(R.string.opt_find_kernel_title, kernelSnap.bottlenecks.size, kernelSnap.jitter.p95JitterUs),
+                    title = context.getString(R.string.opt_find_kernel_title, kernelSnap.bottlenecks.size),
                     whatIsWrong = topBneck.technicalDetail,
                     whatToDo = topBneck.recommendation,
                     actionLabel = context.getString(R.string.nav_tuner),
@@ -560,6 +561,11 @@ object DeviceOptimizerEngine {
         val freedStorage = if (paths.isNotEmpty()) {
             NativeBridge.safeCleanTempFiles(paths.toTypedArray())
         } else 0L
+
+        // 3. Auto-uncheck background Wi-Fi/BLE & diagnostics telemetry if permission/Shizuku/Root is active
+        if (SystemToggleController.canAutoToggleSwitches(context)) {
+            SystemToggleController.uncheckAllTelemetrySwitches(context)
+        }
 
         val afterInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(afterInfo)

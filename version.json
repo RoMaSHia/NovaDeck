@@ -1,8 +1,8 @@
 {
-  "versionCode": 4,
-  "versionName": "1.3.0",
+  "versionCode": 5,
+  "versionName": "1.4.0",
   "apkUrl": "https://github.com/RoMaSHia/NovaDeck/releases/latest/download/NovaDeck-release.apk",
   "releaseUrl": "https://github.com/RoMaSHia/NovaDeck/releases/latest/download/NovaDeck-release.apk",
   "rawApkUrl": "https://github.com/RoMaSHia/NovaDeck/raw/main/dist/NovaDeck-release.apk",
-  "changelog": "v1.3.0: Flagship 3-Tier Kernel & System Tuner (C++ PSI Stall & Scheduler Jitter Radar, CPU Cluster/Governor/Eco-Underclock, GPU/ZRAM/VM/I-O Queue Tuner, 1-Click Stock Rollback Vault, and Non-Root ADB/Shizuku Script Generator)"
+  "changelog": "v1.4.0: Просторный и читаемый UI без перегруза текстом, прямое авто-снятие системных галочек (Shizuku / WRITE_SECURE_SETTINGS / Root + пошаговый помощник) и исправленный пайплайн релизов GitHub Actions (Node 24)"
 }

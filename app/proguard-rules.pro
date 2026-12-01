@@ -6,6 +6,11 @@
     *;
 }
 
+# Keep Shizuku Binder API & ContentProvider intact under R8 Full Mode
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn moe.shizuku.server.**
+
 # Strip debug logging in release for maximum speed and minimal APK footprint
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
